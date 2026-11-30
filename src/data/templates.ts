@@ -1,4 +1,4 @@
-import { DiagramDocument } from '../types/diagram';
+import type { DiagramDocument } from '../types/diagram';
 import { DEFAULT_NODE_HEIGHT, DEFAULT_NODE_WIDTH } from './catalog';
 
 export interface ArchitectureTemplate {

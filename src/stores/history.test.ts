@@ -5,7 +5,7 @@ import {
   createInitialHistoryState,
   historyReducer,
   MAX_HISTORY,
-} from './useHistory';
+} from './history';
 
 describe('historyReducer', () => {
   it('coalesces consecutive edits with the same key inside window', () => {

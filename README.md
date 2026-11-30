@@ -6,8 +6,8 @@
 
 Rancang topologi multi-cloud (AWS, GCP, Azure, Kubernetes, dan komponen generik), atur container VPC/Subnet/Cluster bersarang, hubungkan layanan dengan panah berlabel, lalu ekspor ke PNG beresolusi tinggi, SVG vektor, atau JSON langsung dari browser.
 
-![React](https://img.shields.io/badge/React-19-61DAFB?style=flat&logo=react&logoColor=61DAFB)
-![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?style=flat&logo=typescript&logoColor=white)
+![Svelte](https://img.shields.io/badge/Svelte-5-FF3E00?style=flat&logo=svelte&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?style=flat&logo=typescript&logoColor=white)
 ![Vite](https://img.shields.io/badge/Vite-8-646CFF?style=flat&logo=vite&logoColor=white)
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?style=flat&logo=tailwindcss&logoColor=white)
 ![Rough.js](https://img.shields.io/badge/Rough.js-4.6-EC4899?style=flat)
@@ -67,7 +67,7 @@ Rancang topologi multi-cloud (AWS, GCP, Azure, Kubernetes, dan komponen generik)
 
 | Kategori | Teknologi |
 | :--- | :--- |
-| **Framework UI** | React 19 + TypeScript 7 |
+| **Framework UI** | Svelte 5 (Runes) + TypeScript 6 |
 | **Build Tool** | Vite 8 + Tailwind CSS v4 |
 | **Sketch Renderer** | Rough.js + SVG + HTML5 Canvas 2D |
 | **Font Lokal** | `@fontsource/architects-daughter`, `@fontsource/jetbrains-mono`, `@fontsource/plus-jakarta-sans` |
@@ -156,32 +156,47 @@ Buka `http://localhost:5758` di browser.
 
 ```text
 infra-sketch/
-├── .github/workflows/docker.yml   # CI: typecheck, lint, test, build & push image Docker ke GHCR
+├── .github/workflows/
+│   ├── docker.yml                 # CI: typecheck, lint, test, build & push image Docker ke GHCR
+│   └── release.yml                # Release CI: validasi SemVer, arsip dist, checksum, & GitHub Release
 ├── Dockerfile                     # Multi-stage Docker (Bun builder + Nginx non-root port 5758)
 ├── index.html                     # Entry HTML
 ├── public/                        # Logo InfraSketch & ikon favicon multi-ukuran
 ├── package.json                   # Dependensi & skrip
-├── vite.config.ts                 # Konfigurasi Vite + Tailwind CSS v4
+├── svelte.config.js               # Konfigurasi Svelte 5 + vitePreprocess
+├── vite.config.ts                 # Konfigurasi Vite + Svelte + Tailwind CSS v4
+├── vitest.config.ts               # Konfigurasi Vitest + @testing-library/svelte
 ├── .oxlintrc.json                 # Konfigurasi Oxlint
 └── src/
-    ├── App.tsx                    # State dokumen, shortcut global, clipboard, & isolasi layer
-    ├── main.tsx                   # Bootstrap React StrictMode & font lokal
+    ├── App.svelte                 # Shell utama, auto-save, shortcut global, & toast
+    ├── main.ts                    # Bootstrap Svelte 5 & font lokal
     ├── index.css                  # Konfigurasi Tailwind v4, font theme, & utilitas scrollbar
     ├── types/diagram.ts           # Definisi tipe Node, Group, Text, Edge, Selection, & Export
-    ├── hooks/useHistory.ts        # Reducer history murni dengan coalescing & deteksi no-op
+    ├── stores/
+    │   ├── history.ts             # Reducer history murni dengan coalescing & deteksi no-op
+    │   └── editor.svelte.ts       # Store Svelte 5 Runes ($state.raw dokumen, clipboard, aksi editor)
     ├── data/
     │   ├── catalog.ts             # 7 tema warna, path ikon vektor, 4 container, & 48 komponen
     │   └── templates.ts           # 6 template arsitektur siap pakai
     ├── components/
-    │   ├── Header.tsx             # Header 3-zona dengan dropdown template di atas kanvas
-    │   ├── CatalogSidebar.tsx     # Sidebar katalog collapsible dengan tab provider 1-baris geser & pencarian
-    │   ├── Canvas.tsx             # Kanvas SVG interaktif, marquee, Ctrl+Drag, & inline edit
-    │   ├── InspectorPanel.tsx     # Panel properti tunggal & multi-select + pemilih ikon
-    │   ├── ExportModal.tsx        # Modal export PNG, SVG, & salin ke clipboard
-    │   ├── ContextMenu.tsx        # Menu konteks klik kanan
-    │   ├── ShortcutHelpModal.tsx  # Modal daftar pintasan (`?`)
-    │   └── InfraIcon.tsx          # Renderer ikon vektor SVG
+    │   ├── Header.svelte          # Header 3-zona dengan dropdown template di atas kanvas
+    │   ├── CatalogSidebar.svelte  # Sidebar katalog collapsible dengan tab provider 1-baris geser & pencarian
+    │   ├── InspectorPanel.svelte  # Panel properti tunggal & multi-select + pemilih ikon
+    │   ├── ExportModal.svelte     # Modal export PNG, SVG, & salin ke clipboard
+    │   ├── ContextMenu.svelte     # Menu konteks klik kanan
+    │   ├── ShortcutHelpModal.svelte # Modal daftar pintasan (`?`)
+    │   ├── InfraIcon.svelte       # Renderer ikon vektor SVG
+    │   └── canvas/
+    │       ├── Canvas.svelte      # Kanvas SVG interaktif, marquee, Ctrl+Drag, & inline edit
+    │       ├── CanvasToolbar.svelte # Toolbar floating & konfirmasi reset kanvas
+    │       ├── ViewportControls.svelte # Kontrol zoom, fit-to-view, & snap grid
+    │       ├── SketchNodeItem.svelte   # Renderer SVG komponen cloud
+    │       ├── SketchGroupItem.svelte  # Renderer SVG container VPC/Subnet/Cluster
+    │       ├── SketchEdgeItem.svelte   # Renderer SVG konektor berlabel & reconnect handle
+    │       ├── SketchTextItem.svelte   # Renderer SVG sticky note & teks bebas
+    │       └── canvasTypes.ts     # State drag, tipe resize, & helper geometri kanvas
     └── utils/
+        ├── domActions.ts          # Svelte actions (focusOnMount & nonPassiveWheel)
         ├── roughSvg.ts            # Generator path sketsa RoughJS
         ├── geometry.ts            # Anchor port, Bezier, orthogonal routing, bounds, & containment
         ├── diagramOps.ts          # Kloning, clipboard, nudge, z-order, & gaya
@@ -198,7 +213,7 @@ infra-sketch/
 | `dev` | Menjalankan server pengembangan Vite di port `3000` (`--host=0.0.0.0`) |
 | `build` | Mem-build aplikasi produksi ke folder `dist/` |
 | `preview` | Pratinjau lokal hasil `build` |
-| `typecheck` | Pengecekan tipe TypeScript (`tsc --noEmit`) |
+| `typecheck` | Pengecekan tipe TypeScript & template Svelte (`svelte-check`) |
 | `lint` | Pengecekan kode dengan Oxlint (`oxlint src`) |
 | `test` | Menjalankan unit test dengan Vitest (`vitest run`) |
 | `clean` | Menghapus direktori `dist/` |

@@ -1,5 +1,5 @@
 import { GRID_SIZE } from '../data/catalog';
-import {
+import type {
   AnchorSide,
   DiagramDocument,
   EndpointKind,

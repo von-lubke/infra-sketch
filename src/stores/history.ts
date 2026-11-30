@@ -1,5 +1,4 @@
-import { useCallback, useReducer } from 'react';
-import { DiagramDocument } from '../types/diagram';
+import type { DiagramDocument } from '../types/diagram';
 
 export const MAX_HISTORY = 40;
 export const COALESCE_WINDOW_MS = 1200;
@@ -177,51 +176,4 @@ export function historyReducer(state: HistoryState, action: HistoryAction): Hist
       return createInitialHistoryState(action.doc);
     }
   }
-}
-
-export function useHistory(initialDocFactory: () => DiagramDocument) {
-  const [state, dispatch] = useReducer(
-    historyReducer,
-    undefined,
-    () => createInitialHistoryState(initialDocFactory())
-  );
-
-  const setDocument = useCallback(
-    (updater: (prev: DiagramDocument) => DiagramDocument, coalesceKey?: string) => {
-      dispatch({ type: 'set', updater, coalesceKey });
-    },
-    []
-  );
-
-  const setTransient = useCallback((updater: (prev: DiagramDocument) => DiagramDocument) => {
-    dispatch({ type: 'transient', updater });
-  }, []);
-
-  const commitBefore = useCallback((before: DiagramDocument) => {
-    dispatch({ type: 'commit', before });
-  }, []);
-
-  const revertTransient = useCallback((before: DiagramDocument) => {
-    dispatch({ type: 'revertTransient', before });
-  }, []);
-
-  const undo = useCallback(() => {
-    dispatch({ type: 'undo' });
-  }, []);
-
-  const redo = useCallback(() => {
-    dispatch({ type: 'redo' });
-  }, []);
-
-  return {
-    doc: state.present,
-    canUndo: state.past.length > 0,
-    canRedo: state.future.length > 0,
-    setDocument,
-    setTransient,
-    commitBefore,
-    revertTransient,
-    undo,
-    redo,
-  };
 }

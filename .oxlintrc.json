@@ -1,9 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript"],
+  "plugins": ["typescript"],
   "rules": {
-    "react/rules-of-hooks": "error",
-    "react/exhaustive-deps": "warn",
     "no-unused-vars": "warn"
   }
 }

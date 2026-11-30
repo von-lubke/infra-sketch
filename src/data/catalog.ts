@@ -1,4 +1,4 @@
-import { CatalogComponent, CatalogGroup, ColorTheme, Provider, ThemeStyle } from '../types/diagram';
+import type { CatalogComponent, CatalogGroup, ColorTheme, Provider, ThemeStyle } from '../types/diagram';
 
 export const COLOR_THEMES: Record<ColorTheme, ThemeStyle> = {
   slate: {

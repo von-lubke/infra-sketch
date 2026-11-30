@@ -1,7 +1,7 @@
 import rough from 'roughjs';
 import type { Drawable, Options } from 'roughjs/bin/core';
-import { ArrowHeadMode } from '../types/diagram';
-import { EdgeGeometry, getArrowheadPoints } from './geometry';
+import type { ArrowHeadMode } from '../types/diagram';
+import { type EdgeGeometry, getArrowheadPoints } from './geometry';
 
 export interface RoughPathInfo {
   d: string;

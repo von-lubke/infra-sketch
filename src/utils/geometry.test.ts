@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DiagramDocument } from '../types/diagram';
+import type { DiagramDocument } from '../types/diagram';
 import {
   computeDiagramBounds,
   computeEdgeGeometry,

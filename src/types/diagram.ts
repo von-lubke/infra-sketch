@@ -151,3 +151,12 @@ export interface ExportOptions {
   padding: number;
   selectionOnly: boolean;
 }
+
+export interface ContextMenuState {
+  clientX: number;
+  clientY: number;
+  worldX: number;
+  worldY: number;
+}
+
+export type ViewportUpdater = Viewport | ((prev: Viewport) => Viewport);

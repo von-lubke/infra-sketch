@@ -1,6 +1,6 @@
 import rough from 'roughjs';
 import { COLOR_THEMES, ICON_PATHS } from '../data/catalog';
-import {
+import type {
   AnchorSide,
   ArrowHeadMode,
   ColorTheme,

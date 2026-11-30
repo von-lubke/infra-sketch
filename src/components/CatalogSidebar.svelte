@@ -1,0 +1,488 @@
+<script lang="ts">
+  import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import PanelLeftClose from '@lucide/svelte/icons/panel-left-close';
+  import PanelLeftOpen from '@lucide/svelte/icons/panel-left-open';
+  import Search from '@lucide/svelte/icons/search';
+  import SquareDashed from '@lucide/svelte/icons/square-dashed';
+  import StickyNote from '@lucide/svelte/icons/sticky-note';
+  import X from '@lucide/svelte/icons/x';
+  import { onDestroy } from 'svelte';
+  import {
+    CATALOG_COMPONENTS,
+    CATALOG_GROUPS,
+    COLOR_THEMES,
+    PROVIDER_LABELS,
+  } from '../data/catalog';
+  import type { CatalogComponent, CatalogGroup, Provider } from '../types/diagram';
+  import { nonPassiveWheel } from '../utils/domActions';
+  import InfraIcon from './InfraIcon.svelte';
+
+  interface Props {
+    collapsed: boolean;
+    onToggleCollapse: () => void;
+    onQuickAddNode: (component: CatalogComponent) => void;
+    onQuickAddGroup: (group: CatalogGroup) => void;
+    onQuickAddText: (variant: 'note' | 'text') => void;
+  }
+
+  let {
+    collapsed,
+    onToggleCollapse,
+    onQuickAddNode,
+    onQuickAddGroup,
+    onQuickAddText,
+  }: Props = $props();
+
+  const PROVIDER_TABS: Array<Provider | 'all'> = ['all', 'generic', 'aws', 'gcp', 'azure', 'k8s'];
+
+  let search = $state('');
+  let activeProvider = $state<Provider | 'all'>('all');
+  let canScrollLeft = $state(false);
+  let canScrollRight = $state(false);
+  let isDraggingTabs = $state(false);
+
+  let tabsScrollEl: HTMLDivElement | null = $state(null);
+  let dragState = {
+    active: false,
+    startX: 0,
+    startScrollLeft: 0,
+    moved: false,
+  };
+  let suppressTabClick = false;
+  let resetSuppressTimer: number | null = null;
+  let windowDragCleanup: (() => void) | null = null;
+
+  function updateScrollIndicators() {
+    const el = tabsScrollEl;
+    if (!el) {
+      canScrollLeft = false;
+      canScrollRight = false;
+      return;
+    }
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    canScrollLeft = el.scrollLeft > 2;
+    canScrollRight = maxScroll - el.scrollLeft > 2;
+  }
+
+  $effect(() => {
+    if (collapsed) return;
+    const el = tabsScrollEl;
+    if (!el) return;
+
+    updateScrollIndicators();
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(() => updateScrollIndicators());
+      observer.observe(el);
+    }
+    window.addEventListener('resize', updateScrollIndicators);
+
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', updateScrollIndicators);
+    };
+  });
+
+  onDestroy(() => {
+    windowDragCleanup?.();
+    if (resetSuppressTimer !== null) {
+      window.clearTimeout(resetSuppressTimer);
+    }
+  });
+
+  function handleTabsWheel(e: WheelEvent) {
+    const el = tabsScrollEl;
+    if (!el || el.scrollWidth <= el.clientWidth) return;
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && e.deltaY !== 0) {
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+      updateScrollIndicators();
+    }
+  }
+
+  function handleTabsPointerDown(e: PointerEvent) {
+    if (e.pointerType !== 'mouse' || e.button !== 0) return;
+    const el = tabsScrollEl;
+    if (!el || el.scrollWidth <= el.clientWidth) return;
+
+    windowDragCleanup?.();
+    dragState = {
+      active: true,
+      startX: e.clientX,
+      startScrollLeft: el.scrollLeft,
+      moved: false,
+    };
+
+    const onPointerMove = (moveEvent: PointerEvent) => {
+      if (!dragState.active) return;
+      const dx = moveEvent.clientX - dragState.startX;
+      if (!dragState.moved && Math.abs(dx) > 4) {
+        dragState.moved = true;
+        isDraggingTabs = true;
+      }
+      if (dragState.moved) {
+        el.scrollLeft = dragState.startScrollLeft - dx;
+        updateScrollIndicators();
+      }
+    };
+
+    const cleanupListeners = () => {
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
+      windowDragCleanup = null;
+    };
+
+    const onPointerUp = () => {
+      cleanupListeners();
+      const wasMoved = dragState.moved;
+      dragState.active = false;
+      dragState.moved = false;
+      isDraggingTabs = false;
+
+      if (wasMoved) {
+        suppressTabClick = true;
+        if (resetSuppressTimer !== null) {
+          window.clearTimeout(resetSuppressTimer);
+        }
+        resetSuppressTimer = window.setTimeout(() => {
+          suppressTabClick = false;
+          resetSuppressTimer = null;
+        }, 0);
+      }
+    };
+
+    windowDragCleanup = cleanupListeners;
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+  }
+
+  function handleTabsClickCapture(e: MouseEvent) {
+    if (!suppressTabClick) return;
+    e.preventDefault();
+    e.stopPropagation();
+    suppressTabClick = false;
+  }
+
+  function scrollTabsBy(delta: number) {
+    const el = tabsScrollEl;
+    if (!el) return;
+    if (typeof el.scrollBy === 'function') {
+      el.scrollBy({ left: delta, behavior: 'smooth' });
+    } else {
+      el.scrollLeft += delta;
+      updateScrollIndicators();
+    }
+  }
+
+  function handleSelectProvider(prov: Provider | 'all') {
+    activeProvider = prov;
+    const tabEl = tabsScrollEl?.querySelector<HTMLButtonElement>(`[data-provider="${prov}"]`);
+    if (tabEl && typeof tabEl.scrollIntoView === 'function') {
+      tabEl.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' });
+    }
+  }
+
+  const filteredComponents = $derived.by(() => {
+    const q = search.trim().toLowerCase();
+    return CATALOG_COMPONENTS.filter((item) => {
+      if (activeProvider !== 'all' && item.provider !== activeProvider) return false;
+      if (!q) return true;
+      return (
+        item.label.toLowerCase().includes(q) ||
+        item.defaultSublabel.toLowerCase().includes(q) ||
+        item.provider.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q)
+      );
+    });
+  });
+
+  const filteredGroups = $derived.by(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return CATALOG_GROUPS;
+    return CATALOG_GROUPS.filter(
+      (g) => g.label.toLowerCase().includes(q) || g.defaultMeta.toLowerCase().includes(q)
+    );
+  });
+
+  function handleDragStartNode(e: DragEvent, component: CatalogComponent) {
+    if (!e.dataTransfer) return;
+    e.dataTransfer.setData('application/infrasketch-item', JSON.stringify({ itemKind: 'node', id: component.id }));
+    e.dataTransfer.effectAllowed = 'copy';
+  }
+
+  function handleDragStartGroup(e: DragEvent, group: CatalogGroup) {
+    if (!e.dataTransfer) return;
+    e.dataTransfer.setData('application/infrasketch-item', JSON.stringify({ itemKind: 'group', kind: group.kind }));
+    e.dataTransfer.effectAllowed = 'copy';
+  }
+
+  function handleDragStartText(e: DragEvent, variant: 'note' | 'text') {
+    if (!e.dataTransfer) return;
+    e.dataTransfer.setData('application/infrasketch-item', JSON.stringify({ itemKind: 'text', variant }));
+    e.dataTransfer.effectAllowed = 'copy';
+  }
+</script>
+
+{#if collapsed}
+  <div class="shrink-0 bg-white border-r border-slate-200 flex flex-col items-center py-3 px-1.5 z-20">
+    <button
+      type="button"
+      onclick={onToggleCollapse}
+      title="Buka Sidebar Katalog"
+      aria-label="Buka sidebar katalog"
+      class="p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+    >
+      <PanelLeftOpen class="w-4 h-4" />
+    </button>
+  </div>
+{:else}
+  <aside class="w-[264px] shrink-0 bg-white border-r border-slate-200 flex flex-col h-full z-20">
+    <!-- Header + Search + Provider Filter -->
+    <div class="p-4 border-b border-slate-200 space-y-3">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-semibold text-slate-800">Katalog Komponen</span>
+        <button
+          type="button"
+          onclick={onToggleCollapse}
+          title="Sembunyikan Sidebar"
+          aria-label="Sembunyikan sidebar katalog"
+          class="p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
+        >
+          <PanelLeftClose class="w-4 h-4" />
+        </button>
+      </div>
+
+      <div class="relative">
+        <Search class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <input
+          type="text"
+          bind:value={search}
+          placeholder="Cari komponen cloud..."
+          class="w-full pl-8 pr-7 py-2 text-xs text-slate-900 placeholder:text-slate-400 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-500 focus:bg-white transition-colors"
+        />
+        {#if search}
+          <button
+            type="button"
+            onclick={() => (search = '')}
+            aria-label="Hapus pencarian"
+            class="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-0.5 cursor-pointer"
+          >
+            <X class="w-3.5 h-3.5" />
+          </button>
+        {/if}
+      </div>
+
+      <!-- Provider Tabs - Single Row Horizontally Slidable -->
+      <div class="relative bg-slate-100 rounded-lg p-1">
+        <div
+          bind:this={tabsScrollEl}
+          use:nonPassiveWheel={handleTabsWheel}
+          role="tablist"
+          tabindex={-1}
+          aria-label="Filter provider komponen"
+          onscroll={updateScrollIndicators}
+          onpointerdown={handleTabsPointerDown}
+          onclickcapture={handleTabsClickCapture}
+          class={`flex items-center gap-1 flex-nowrap overflow-x-auto scrollbar-none scroll-px-6 select-none touch-pan-x ${
+            isDraggingTabs ? 'cursor-grabbing' : 'cursor-grab'
+          }`}
+        >
+          {#each PROVIDER_TABS as prov (prov)}
+            {@const active = activeProvider === prov}
+            <button
+              data-provider={prov}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onclick={() => handleSelectProvider(prov)}
+              class={`shrink-0 px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
+                isDraggingTabs ? 'cursor-grabbing' : 'cursor-pointer'
+              } ${
+                active
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {PROVIDER_LABELS[prov]}
+            </button>
+          {/each}
+        </div>
+
+        {#if canScrollLeft}
+          <div class="pointer-events-none absolute left-1 top-1 bottom-1 flex items-center pr-3 bg-gradient-to-r from-slate-100 via-slate-100/95 to-transparent rounded-l-md">
+            <button
+              type="button"
+              onpointerdown={(e) => e.stopPropagation()}
+              onclick={() => scrollTabsBy(-110)}
+              title="Geser tab ke kiri"
+              aria-label="Geser tab ke kiri"
+              class="pointer-events-auto h-full px-0.5 flex items-center text-slate-500 hover:text-slate-800 cursor-pointer"
+            >
+              <ChevronLeft class="w-3.5 h-3.5" />
+            </button>
+          </div>
+        {/if}
+
+        {#if canScrollRight}
+          <div class="pointer-events-none absolute right-1 top-1 bottom-1 flex items-center pl-3 bg-gradient-to-l from-slate-100 via-slate-100/95 to-transparent rounded-r-md">
+            <button
+              type="button"
+              onpointerdown={(e) => e.stopPropagation()}
+              onclick={() => scrollTabsBy(110)}
+              title="Geser tab ke kanan"
+              aria-label="Geser tab ke kanan"
+              class="pointer-events-auto h-full px-0.5 flex items-center text-slate-500 hover:text-slate-800 cursor-pointer"
+            >
+              <ChevronRight class="w-3.5 h-3.5" />
+            </button>
+          </div>
+        {/if}
+      </div>
+    </div>
+
+    <!-- Scrollable Component Catalog -->
+    <div class="flex-1 overflow-y-auto p-4 space-y-5">
+      <!-- Container Groups -->
+      {#if filteredGroups.length > 0}
+        <section>
+          <div class="flex items-center justify-between mb-2.5">
+            <h2 class="text-xs font-semibold text-slate-700">Container Grup</h2>
+            <span class="text-[11px] text-slate-400 tabular-nums">{filteredGroups.length}</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            {#each filteredGroups as group (group.kind)}
+              {@const theme = COLOR_THEMES[group.colorTheme]}
+              <button
+                type="button"
+                draggable={true}
+                ondragstart={(e) => handleDragStartGroup(e, group)}
+                onclick={() => onQuickAddGroup(group)}
+                title={`Seret atau klik untuk menambah ${group.label}`}
+                class="group flex flex-col items-start gap-1.5 p-2.5 rounded-lg border border-dashed border-slate-300 hover:border-indigo-400 hover:bg-slate-50/90 text-left transition-colors cursor-grab active:cursor-grabbing"
+              >
+                <div
+                  class="w-7 h-7 rounded-md flex items-center justify-center shrink-0"
+                  style={`background-color: ${theme.iconBg}; color: ${theme.iconColor};`}
+                >
+                  <SquareDashed class="w-4 h-4" />
+                </div>
+                <div class="min-w-0 w-full">
+                  <div class="text-xs font-medium text-slate-800 truncate">{group.label}</div>
+                  <div class="text-[10px] font-mono text-slate-400 truncate">{group.defaultMeta}</div>
+                </div>
+              </button>
+            {/each}
+          </div>
+        </section>
+      {/if}
+
+      <!-- Sticky Note & Free Text -->
+      {#if !search.trim()}
+        <section>
+          <div class="flex items-center justify-between mb-2.5">
+            <h2 class="text-xs font-semibold text-slate-700">Anotasi</h2>
+            <span class="text-[11px] text-slate-400 tabular-nums">2</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              draggable={true}
+              ondragstart={(e) => handleDragStartText(e, 'note')}
+              onclick={() => onQuickAddText('note')}
+              title="Seret atau klik untuk menambah Sticky Note"
+              class="flex flex-col items-start gap-1.5 p-2.5 rounded-lg border border-amber-200 bg-amber-50/70 hover:border-amber-400 text-left transition-colors cursor-grab active:cursor-grabbing"
+            >
+              <div class="w-7 h-7 rounded-md flex items-center justify-center bg-amber-100 text-amber-700">
+                <StickyNote class="w-4 h-4" />
+              </div>
+              <div class="min-w-0 w-full">
+                <div class="text-xs font-medium text-slate-800 truncate">Sticky Note</div>
+                <div class="text-[10px] text-slate-500 truncate">Catatan sketsa</div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              draggable={true}
+              ondragstart={(e) => handleDragStartText(e, 'text')}
+              onclick={() => onQuickAddText('text')}
+              title="Seret atau klik untuk menambah Teks Bebas"
+              class="flex flex-col items-start gap-1.5 p-2.5 rounded-lg border border-slate-200 bg-white hover:border-indigo-400 text-left transition-colors cursor-grab active:cursor-grabbing"
+            >
+              <div class="w-7 h-7 rounded-md flex items-center justify-center bg-slate-100 text-slate-700 font-bold text-xs">
+                T
+              </div>
+              <div class="min-w-0 w-full">
+                <div class="text-xs font-medium text-slate-800 truncate">Teks Bebas</div>
+                <div class="text-[10px] text-slate-500 truncate">Judul / Legenda</div>
+              </div>
+            </button>
+          </div>
+        </section>
+      {/if}
+
+      <!-- Cloud Components -->
+      <section>
+        <div class="flex items-center justify-between mb-2.5">
+          <h2 class="text-xs font-semibold text-slate-700">Komponen Cloud</h2>
+          <span class="text-[11px] text-slate-400 tabular-nums">{filteredComponents.length}</span>
+        </div>
+
+        {#if filteredComponents.length === 0}
+          <div class="py-8 text-center">
+            <p class="text-xs text-slate-500">Komponen tidak ditemukan.</p>
+            <button
+              type="button"
+              onclick={() => {
+                search = '';
+                handleSelectProvider('all');
+              }}
+              class="mt-2 text-xs font-medium text-indigo-600 hover:text-indigo-700 cursor-pointer"
+            >
+              Reset filter
+            </button>
+          </div>
+        {:else}
+          <div class="grid grid-cols-2 gap-2">
+            {#each filteredComponents as comp (comp.id)}
+              {@const theme = COLOR_THEMES[comp.colorTheme]}
+              <button
+                type="button"
+                draggable={true}
+                ondragstart={(e) => handleDragStartNode(e, comp)}
+                onclick={() => onQuickAddNode(comp)}
+                title={`Seret atau klik untuk menambah ${comp.label}`}
+                class="group flex flex-col items-start gap-1.5 p-2.5 rounded-lg border border-slate-200 bg-white hover:border-indigo-400 hover:bg-slate-50/80 text-left transition-colors cursor-grab active:cursor-grabbing"
+              >
+                <div class="flex items-center justify-between w-full">
+                  <div
+                    class="w-7 h-7 rounded-md flex items-center justify-center shrink-0"
+                    style={`background-color: ${theme.iconBg}; color: ${theme.iconColor};`}
+                  >
+                    <InfraIcon iconKey={comp.iconKey} size={16} />
+                  </div>
+                  <span class="text-[10px] text-slate-400 font-medium">
+                    {PROVIDER_LABELS[comp.provider]}
+                  </span>
+                </div>
+                <div class="min-w-0 w-full">
+                  <div class="text-xs font-medium text-slate-800 truncate">{comp.label}</div>
+                  <div class="text-[10px] text-slate-400 truncate">{comp.defaultSublabel}</div>
+                </div>
+              </button>
+            {/each}
+          </div>
+        {/if}
+      </section>
+    </div>
+
+    <!-- Subtle Usage Tip -->
+    <div class="px-4 py-3 border-t border-slate-200 bg-slate-50/70 text-[11px] text-slate-500 leading-relaxed">
+      Seret item ke kanvas atau klik langsung. Tahan Ctrl+Drag di kanvas untuk duplikat.
+    </div>
+  </aside>
+{/if}

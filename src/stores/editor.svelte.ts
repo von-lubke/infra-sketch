@@ -1,0 +1,818 @@
+import {
+  CATALOG_COMPONENTS,
+  CATALOG_GROUPS,
+  DEFAULT_NODE_HEIGHT,
+  DEFAULT_NODE_WIDTH,
+  DEFAULT_TEXT_HEIGHT,
+  DEFAULT_TEXT_WIDTH,
+  GRID_SIZE,
+} from '../data/catalog';
+import { ARCHITECTURE_TEMPLATES, type ArchitectureTemplate } from '../data/templates';
+import type {
+  AnchorSide,
+  CatalogComponent,
+  CatalogGroup,
+  ColorTheme,
+  ContextMenuState,
+  CopiedStyle,
+  DiagramDocument,
+  EndpointKind,
+  InfraEdge,
+  InfraGroup,
+  InfraNode,
+  InfraText,
+  Selection,
+  ToolMode,
+  Viewport,
+  ViewportUpdater,
+} from '../types/diagram';
+import {
+  applyCopiedStyle,
+  buildClipboardEnvelope,
+  type ClipboardEnvelope,
+  cloneElements,
+  deleteSelection,
+  extractCopiedStyle,
+  nudgeSelection,
+  parseClipboardEnvelope,
+  pasteClipboardEnvelope,
+  reconcileContainment,
+  reorderSelection,
+  selectionHas,
+} from '../utils/diagramOps';
+import { exportDiagramToJson, parseAndValidateDiagramJson } from '../utils/exportImport';
+import {
+  computeDiagramBounds,
+  findSmallestContainingGroup,
+  generateId,
+  randomSeed,
+  snapValue,
+} from '../utils/geometry';
+import {
+  createInitialHistoryState,
+  historyReducer,
+  type HistoryState,
+} from './history';
+
+export const STORAGE_KEY = 'infrasketch:document:v1';
+export const CLIPBOARD_STORAGE_KEY = 'infrasketch:clipboard:v1';
+
+export interface ToastMessage {
+  id: number;
+  text: string;
+  tone: 'neutral' | 'error';
+}
+
+function loadInitialDocument(): DiagramDocument {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) {
+      const parsed = parseAndValidateDiagramJson(saved);
+      if (parsed.ok) return parsed.doc;
+    }
+  } catch {
+    // Fallback to default starter template if storage unavailable
+  }
+  return ARCHITECTURE_TEMPLATES[0].build();
+}
+
+function loadInitialClipboard(): ClipboardEnvelope | null {
+  try {
+    const saved = localStorage.getItem(CLIPBOARD_STORAGE_KEY);
+    return saved ? parseClipboardEnvelope(saved) : null;
+  } catch {
+    return null;
+  }
+}
+
+export class EditorStore {
+  history = $state.raw<HistoryState>(createInitialHistoryState(loadInitialDocument()));
+  selection = $state<Selection>([]);
+  toolMode = $state<ToolMode>('select');
+  snapToGrid = $state(true);
+  viewport = $state<Viewport>({ panX: 40, panY: 40, zoom: 0.92 });
+  sidebarCollapsed = $state(false);
+  exportModalOpen = $state(false);
+  shortcutHelpOpen = $state(false);
+  contextMenu = $state<ContextMenuState | null>(null);
+  copiedStyle = $state<CopiedStyle | null>(null);
+  clipboardFallback = $state.raw<ClipboardEnvelope | null>(loadInitialClipboard());
+  toast = $state<ToastMessage | null>(null);
+
+  canvasContainerEl: HTMLDivElement | null = null;
+  private toastTimer: number | null = null;
+  private clipboardCache: ClipboardEnvelope | null = null;
+
+  constructor(initialDoc?: DiagramDocument) {
+    if (initialDoc) {
+      this.history = createInitialHistoryState(initialDoc);
+    }
+    this.clipboardCache = this.clipboardFallback;
+  }
+
+  doc = $derived(this.history.present);
+  canUndo = $derived(this.history.past.length > 0);
+  canRedo = $derived(this.history.future.length > 0);
+
+  private singleSel = $derived(this.selection.length === 1 ? this.selection[0] : null);
+  selectedNode = $derived(
+    this.singleSel?.kind === 'node'
+      ? (this.doc.nodes.find((n) => n.id === this.singleSel?.id) ?? null)
+      : null
+  );
+  selectedGroup = $derived(
+    this.singleSel?.kind === 'group'
+      ? (this.doc.groups.find((g) => g.id === this.singleSel?.id) ?? null)
+      : null
+  );
+  selectedEdge = $derived(
+    this.singleSel?.kind === 'edge'
+      ? (this.doc.edges.find((e) => e.id === this.singleSel?.id) ?? null)
+      : null
+  );
+  selectedText = $derived(
+    this.singleSel?.kind === 'text'
+      ? (this.doc.texts.find((t) => t.id === this.singleSel?.id) ?? null)
+      : null
+  );
+
+  isSelectionLocked = $derived.by(() => {
+    if (this.selection.length === 0) return false;
+    return this.selection.every((s) => {
+      if (s.kind === 'node') return Boolean(this.doc.nodes.find((n) => n.id === s.id)?.locked);
+      if (s.kind === 'group') return Boolean(this.doc.groups.find((g) => g.id === s.id)?.locked);
+      if (s.kind === 'text') return Boolean(this.doc.texts.find((t) => t.id === s.id)?.locked);
+      return false;
+    });
+  });
+
+  hasElements = $derived(
+    this.doc.nodes.length > 0 || this.doc.groups.length > 0 || this.doc.texts.length > 0
+  );
+
+  setCanvasContainer = (el: HTMLDivElement | null) => {
+    this.canvasContainerEl = el;
+  };
+
+  setViewport = (updater: ViewportUpdater) => {
+    this.viewport = typeof updater === 'function' ? updater(this.viewport) : updater;
+  };
+
+  setSelection = (sel: Selection) => {
+    this.selection = sel;
+  };
+
+  setToolMode = (mode: ToolMode) => {
+    this.toolMode = mode;
+  };
+
+  toggleSnapToGrid = () => {
+    this.snapToGrid = !this.snapToGrid;
+  };
+
+  toggleSidebar = () => {
+    this.sidebarCollapsed = !this.sidebarCollapsed;
+  };
+
+  showToast = (text: string, tone: 'neutral' | 'error' = 'neutral') => {
+    if (this.toastTimer) window.clearTimeout(this.toastTimer);
+    this.toast = { id: Date.now(), text, tone };
+    this.toastTimer = window.setTimeout(() => {
+      this.toast = null;
+    }, 3200);
+  };
+
+  setDocument = (updater: (prev: DiagramDocument) => DiagramDocument, coalesceKey?: string) => {
+    this.history = historyReducer(this.history, { type: 'set', updater, coalesceKey });
+  };
+
+  setTransient = (updater: (prev: DiagramDocument) => DiagramDocument) => {
+    this.history = historyReducer(this.history, { type: 'transient', updater });
+  };
+
+  commitBefore = (before: DiagramDocument) => {
+    this.history = historyReducer(this.history, { type: 'commit', before });
+  };
+
+  revertTransient = (before: DiagramDocument) => {
+    this.history = historyReducer(this.history, { type: 'revertTransient', before });
+  };
+
+  undo = () => {
+    this.history = historyReducer(this.history, { type: 'undo' });
+    this.selection = [];
+  };
+
+  redo = () => {
+    this.history = historyReducer(this.history, { type: 'redo' });
+    this.selection = [];
+  };
+
+  fitToView = (targetDoc: DiagramDocument = this.doc) => {
+    const container = this.canvasContainerEl;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    const bounds = computeDiagramBounds(targetDoc);
+
+    if (!bounds || rect.width === 0 || rect.height === 0) {
+      this.viewport = { panX: 60, panY: 60, zoom: 1 };
+      return;
+    }
+
+    const padX = 90;
+    const padY = 100;
+    const scaleX = (rect.width - padX * 2) / bounds.width;
+    const scaleY = (rect.height - padY * 2) / bounds.height;
+    const nextZoom = Math.min(1.15, Math.max(0.45, Number(Math.min(scaleX, scaleY).toFixed(2))));
+
+    const centerX = bounds.minX + bounds.width / 2;
+    const centerY = bounds.minY + bounds.height / 2;
+
+    this.viewport = {
+      zoom: nextZoom,
+      panX: Math.round(rect.width / 2 - centerX * nextZoom),
+      panY: Math.round(rect.height / 2 - centerY * nextZoom),
+    };
+  };
+
+  private getViewportCenterWorld() {
+    const rect = this.canvasContainerEl?.getBoundingClientRect();
+    const w = rect?.width ?? 900;
+    const h = rect?.height ?? 600;
+    return {
+      x: (w / 2 - this.viewport.panX) / this.viewport.zoom,
+      y: (h / 2 - this.viewport.panY) / this.viewport.zoom,
+    };
+  }
+
+  addNodeAt = (component: CatalogComponent, worldX: number, worldY: number) => {
+    const id = generateId('node');
+    const x = snapValue(worldX - DEFAULT_NODE_WIDTH / 2, this.snapToGrid);
+    const y = snapValue(worldY - DEFAULT_NODE_HEIGHT / 2, this.snapToGrid);
+    this.setDocument((prev) => {
+      const parent = findSmallestContainingGroup(prev.groups, {
+        x,
+        y,
+        width: DEFAULT_NODE_WIDTH,
+        height: DEFAULT_NODE_HEIGHT,
+      });
+      const newNode: InfraNode = {
+        id,
+        type: component.id,
+        provider: component.provider,
+        label: component.label,
+        sublabel: component.defaultSublabel,
+        iconKey: component.iconKey,
+        x,
+        y,
+        width: DEFAULT_NODE_WIDTH,
+        height: DEFAULT_NODE_HEIGHT,
+        colorTheme: component.colorTheme,
+        seed: randomSeed(),
+        parentId: parent?.id,
+      };
+      return { ...prev, nodes: [...prev.nodes, newNode] };
+    });
+    this.selection = [{ kind: 'node', id }];
+    this.toolMode = 'select';
+  };
+
+  addGroupAt = (groupDef: CatalogGroup, worldX: number, worldY: number) => {
+    const id = generateId('grp');
+    const x = snapValue(worldX - groupDef.defaultWidth / 2, this.snapToGrid);
+    const y = snapValue(worldY - groupDef.defaultHeight / 2, this.snapToGrid);
+    this.setDocument((prev) => {
+      const candidates = prev.groups.filter(
+        (g) => g.width * g.height > groupDef.defaultWidth * groupDef.defaultHeight
+      );
+      const parent = findSmallestContainingGroup(candidates, {
+        x,
+        y,
+        width: groupDef.defaultWidth,
+        height: groupDef.defaultHeight,
+      });
+      const newGroup: InfraGroup = {
+        id,
+        kind: groupDef.kind,
+        label: groupDef.label,
+        meta: groupDef.defaultMeta,
+        x,
+        y,
+        width: groupDef.defaultWidth,
+        height: groupDef.defaultHeight,
+        colorTheme: groupDef.colorTheme,
+        seed: randomSeed(),
+        parentId: parent?.id,
+      };
+      return { ...prev, groups: [...prev.groups, newGroup] };
+    });
+    this.selection = [{ kind: 'group', id }];
+    this.toolMode = 'select';
+  };
+
+  addTextAt = (worldX: number, worldY: number, variant: 'note' | 'text' = 'note'): string => {
+    const id = generateId('txt');
+    const x = snapValue(worldX - DEFAULT_TEXT_WIDTH / 2, this.snapToGrid);
+    const y = snapValue(worldY - DEFAULT_TEXT_HEIGHT / 2, this.snapToGrid);
+    this.setDocument((prev) => {
+      const parent = findSmallestContainingGroup(prev.groups, {
+        x,
+        y,
+        width: DEFAULT_TEXT_WIDTH,
+        height: DEFAULT_TEXT_HEIGHT,
+      });
+      const newText: InfraText = {
+        id,
+        text: variant === 'note' ? 'Catatan baru' : 'Teks anotasi',
+        variant,
+        x,
+        y,
+        width: DEFAULT_TEXT_WIDTH,
+        height: DEFAULT_TEXT_HEIGHT,
+        colorTheme: variant === 'note' ? 'amber' : 'slate',
+        seed: randomSeed(),
+        parentId: parent?.id,
+      };
+      return { ...prev, texts: [...prev.texts, newText] };
+    });
+    this.selection = [{ kind: 'text', id }];
+    this.toolMode = 'select';
+    return id;
+  };
+
+  quickAddNode = (component: CatalogComponent) => {
+    const center = this.getViewportCenterWorld();
+    const jitter = ((this.doc.nodes.length % 5) - 2) * 24;
+    this.addNodeAt(component, center.x + jitter, center.y + jitter);
+  };
+
+  quickAddGroup = (groupDef: CatalogGroup) => {
+    const center = this.getViewportCenterWorld();
+    const jitter = ((this.doc.groups.length % 4) - 1) * 28;
+    this.addGroupAt(groupDef, center.x + jitter, center.y + jitter);
+  };
+
+  quickAddText = (variant: 'note' | 'text') => {
+    const center = this.getViewportCenterWorld();
+    const jitter = ((this.doc.texts.length % 4) - 1) * 24;
+    this.addTextAt(center.x + jitter, center.y + jitter, variant);
+  };
+
+  dropCatalogItem = (rawPayload: string, worldX: number, worldY: number) => {
+    try {
+      const parsed = JSON.parse(rawPayload) as
+        | { itemKind: 'node'; id: string }
+        | { itemKind: 'group'; kind: string }
+        | { itemKind: 'text'; variant: 'note' | 'text' };
+      if (parsed.itemKind === 'node') {
+        const comp = CATALOG_COMPONENTS.find((c) => c.id === parsed.id);
+        if (comp) this.addNodeAt(comp, worldX, worldY);
+      } else if (parsed.itemKind === 'group') {
+        const grp = CATALOG_GROUPS.find((g) => g.kind === parsed.kind);
+        if (grp) this.addGroupAt(grp, worldX, worldY);
+      } else if (parsed.itemKind === 'text') {
+        this.addTextAt(worldX, worldY, parsed.variant === 'text' ? 'text' : 'note');
+      }
+    } catch {
+      // Ignore malformed drag data
+    }
+  };
+
+  createEdge = (
+    sourceId: string,
+    sourceKind: EndpointKind,
+    sourceAnchor: AnchorSide,
+    targetId: string,
+    targetKind: EndpointKind,
+    targetAnchor: AnchorSide
+  ) => {
+    if (sourceKind === targetKind && sourceId === targetId) return;
+    const id = generateId('edge');
+    const newEdge: InfraEdge = {
+      id,
+      sourceId,
+      sourceKind,
+      sourceAnchor,
+      targetId,
+      targetKind,
+      targetAnchor,
+      label: '',
+      lineStyle: 'solid',
+      routing: 'curved',
+      arrowHead: 'end',
+      colorTheme: 'slate',
+      seed: randomSeed(),
+    };
+    this.setDocument((prev) => ({
+      ...prev,
+      edges: [...prev.edges, newEdge],
+    }));
+    this.selection = [{ kind: 'edge', id }];
+  };
+
+  reconnectEdge = (
+    edgeId: string,
+    end: 'source' | 'target',
+    endpointId: string,
+    endpointKind: EndpointKind,
+    anchor: AnchorSide
+  ) => {
+    this.setDocument((prev) => ({
+      ...prev,
+      edges: prev.edges.map((e) => {
+        if (e.id !== edgeId) return e;
+        if (end === 'source') {
+          if ((e.targetKind ?? 'node') === endpointKind && e.targetId === endpointId) return e;
+          return { ...e, sourceId: endpointId, sourceKind: endpointKind, sourceAnchor: anchor };
+        }
+        if ((e.sourceKind ?? 'node') === endpointKind && e.sourceId === endpointId) return e;
+        return { ...e, targetId: endpointId, targetKind: endpointKind, targetAnchor: anchor };
+      }),
+    }));
+  };
+
+  commitDragMove = (beforeSnapshot: DiagramDocument, movedSelection: Selection) => {
+    this.setTransient((prev) => reconcileContainment(prev, movedSelection));
+    this.commitBefore(beforeSnapshot);
+  };
+
+  duplicateForDrag = (baseDoc: DiagramDocument, targetSelection: Selection) => {
+    return cloneElements(baseDoc, targetSelection, { x: 0, y: 0 });
+  };
+
+  updateNode = (id: string, patch: Partial<InfraNode>, coalesceKey?: string) => {
+    this.setDocument(
+      (prev) => ({
+        ...prev,
+        nodes: prev.nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)),
+      }),
+      coalesceKey
+    );
+  };
+
+  updateGroup = (id: string, patch: Partial<InfraGroup>, coalesceKey?: string) => {
+    this.setDocument(
+      (prev) => ({
+        ...prev,
+        groups: prev.groups.map((g) => (g.id === id ? { ...g, ...patch } : g)),
+      }),
+      coalesceKey
+    );
+  };
+
+  updateEdge = (id: string, patch: Partial<InfraEdge>, coalesceKey?: string) => {
+    this.setDocument(
+      (prev) => ({
+        ...prev,
+        edges: prev.edges.map((e) => (e.id === id ? { ...e, ...patch } : e)),
+      }),
+      coalesceKey
+    );
+  };
+
+  updateText = (id: string, patch: Partial<InfraText>, coalesceKey?: string) => {
+    this.setDocument(
+      (prev) => ({
+        ...prev,
+        texts: prev.texts.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+      }),
+      coalesceKey
+    );
+  };
+
+  deleteSelected = () => {
+    if (this.selection.length === 0) return;
+    const sel = this.selection;
+    this.setDocument((prev) => deleteSelection(prev, sel));
+    this.selection = [];
+  };
+
+  duplicateSelected = () => {
+    if (this.selection.length === 0) return;
+    const { nextDoc, clonedSelection } = cloneElements(this.doc, this.selection, { x: 28, y: 28 });
+    if (clonedSelection.length === 0) return;
+    this.setDocument(() => nextDoc);
+    this.selection = clonedSelection;
+  };
+
+  private saveClipboardEnvelope(envelope: ClipboardEnvelope) {
+    this.clipboardCache = envelope;
+    this.clipboardFallback = envelope;
+    const json = JSON.stringify(envelope);
+    try {
+      localStorage.setItem(CLIPBOARD_STORAGE_KEY, json);
+    } catch {
+      // Ignore storage quota errors
+    }
+    try {
+      if (navigator.clipboard?.writeText) {
+        void navigator.clipboard.writeText(json).catch(() => {});
+      }
+    } catch {
+      // Ignore clipboard write errors
+    }
+  }
+
+  copy = () => {
+    const envelope = buildClipboardEnvelope(this.doc, this.selection);
+    if (!envelope) return;
+    this.saveClipboardEnvelope(envelope);
+    this.showToast('Elemen disalin.');
+  };
+
+  cut = () => {
+    const envelope = buildClipboardEnvelope(this.doc, this.selection);
+    if (!envelope) return;
+    const sel = this.selection;
+    this.saveClipboardEnvelope(envelope);
+    this.setDocument((prev) => deleteSelection(prev, sel));
+    this.selection = [];
+    this.showToast('Elemen dipotong.');
+  };
+
+  paste = async (targetWorld?: { x: number; y: number }) => {
+    let envelope: ClipboardEnvelope | null = null;
+    try {
+      const perm = await navigator.permissions?.query({ name: 'clipboard-read' as PermissionName });
+      if (perm?.state === 'granted' && navigator.clipboard?.readText) {
+        const text = await Promise.race([
+          navigator.clipboard.readText(),
+          new Promise<string>((_, reject) => window.setTimeout(() => reject(new Error('timeout')), 80)),
+        ]);
+        envelope = parseClipboardEnvelope(text);
+      }
+    } catch {
+      // Ignore permission/read errors and use local clipboard
+    }
+    if (!envelope) {
+      try {
+        const saved = localStorage.getItem(CLIPBOARD_STORAGE_KEY);
+        if (saved) envelope = parseClipboardEnvelope(saved);
+      } catch {
+        // Ignore
+      }
+    }
+    if (!envelope) envelope = this.clipboardCache ?? this.clipboardFallback;
+    if (!envelope) return;
+
+    let offset = { x: 32, y: 32 };
+    if (targetWorld) {
+      const allBoxes = [...envelope.groups, ...envelope.nodes, ...envelope.texts];
+      if (allBoxes.length > 0) {
+        const minX = Math.min(...allBoxes.map((b) => b.x));
+        const minY = Math.min(...allBoxes.map((b) => b.y));
+        offset = {
+          x: snapValue(targetWorld.x - minX, this.snapToGrid),
+          y: snapValue(targetWorld.y - minY, this.snapToGrid),
+        };
+      }
+    }
+
+    const { nextDoc, pastedSelection } = pasteClipboardEnvelope(this.doc, envelope, offset);
+    if (pastedSelection.length === 0) return;
+    this.setDocument(() => nextDoc);
+    this.selection = pastedSelection;
+  };
+
+  copyStyle = () => {
+    if (this.selection.length === 0) return;
+    const style = extractCopiedStyle(this.doc, this.selection[0]);
+    if (!style) return;
+    this.copiedStyle = style;
+    this.showToast('Gaya komponen disalin.');
+  };
+
+  pasteStyle = () => {
+    if (!this.copiedStyle || this.selection.length === 0) return;
+    const sel = this.selection;
+    const style = this.copiedStyle;
+    this.setDocument((prev) => applyCopiedStyle(prev, sel, style));
+    this.showToast('Gaya diterapkan.');
+  };
+
+  bulkSetColor = (color: ColorTheme) => {
+    if (this.selection.length === 0) return;
+    const sel = this.selection;
+    this.setDocument((prev) => ({
+      ...prev,
+      nodes: prev.nodes.map((n) => (selectionHas(sel, 'node', n.id) ? { ...n, colorTheme: color } : n)),
+      groups: prev.groups.map((g) => (selectionHas(sel, 'group', g.id) ? { ...g, colorTheme: color } : g)),
+      texts: prev.texts.map((t) => (selectionHas(sel, 'text', t.id) ? { ...t, colorTheme: color } : t)),
+      edges: prev.edges.map((e) => (selectionHas(sel, 'edge', e.id) ? { ...e, colorTheme: color } : e)),
+    }));
+  };
+
+  reorder = (direction: 'forward' | 'backward' | 'front' | 'back') => {
+    if (this.selection.length === 0) return;
+    const sel = this.selection;
+    this.setDocument((prev) => reorderSelection(prev, sel, direction));
+  };
+
+  toggleLock = () => {
+    if (this.selection.length === 0) return;
+    const sel = this.selection;
+    const nextLocked = !this.isSelectionLocked;
+    this.setDocument((prev) => ({
+      ...prev,
+      nodes: prev.nodes.map((n) => (selectionHas(sel, 'node', n.id) ? { ...n, locked: nextLocked } : n)),
+      groups: prev.groups.map((g) => (selectionHas(sel, 'group', g.id) ? { ...g, locked: nextLocked } : g)),
+      texts: prev.texts.map((t) => (selectionHas(sel, 'text', t.id) ? { ...t, locked: nextLocked } : t)),
+    }));
+  };
+
+  selectAll = () => {
+    this.selection = [
+      ...this.doc.groups.map((g) => ({ kind: 'group' as const, id: g.id })),
+      ...this.doc.nodes.map((n) => ({ kind: 'node' as const, id: n.id })),
+      ...this.doc.texts.map((t) => ({ kind: 'text' as const, id: t.id })),
+      ...this.doc.edges.map((e) => ({ kind: 'edge' as const, id: e.id })),
+    ];
+  };
+
+  selectTemplate = (template: ArchitectureTemplate) => {
+    const nextDoc = template.build();
+    this.setDocument(() => nextDoc);
+    this.selection = [];
+    this.toolMode = 'select';
+    window.requestAnimationFrame(() => this.fitToView(nextDoc));
+    this.showToast(`Template "${template.name}" dimuat.`);
+  };
+
+  loadStarterTemplateById = (templateId: string) => {
+    const tpl = ARCHITECTURE_TEMPLATES.find((t) => t.id === templateId);
+    if (tpl) this.selectTemplate(tpl);
+  };
+
+  clearCanvas = () => {
+    this.setDocument((prev) => ({
+      ...prev,
+      groups: [],
+      nodes: [],
+      texts: [],
+      edges: [],
+    }));
+    this.selection = [];
+    this.showToast('Kanvas dibersihkan. Gunakan Ctrl+Z untuk membatalkan.');
+  };
+
+  exportJson = () => {
+    exportDiagramToJson(this.doc);
+    this.showToast('File JSON berhasil diunduh.');
+  };
+
+  importJsonFile = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = typeof reader.result === 'string' ? reader.result : '';
+      const result = parseAndValidateDiagramJson(text);
+      if (!result.ok) {
+        this.showToast(result.error, 'error');
+        return;
+      }
+      this.setDocument(() => result.doc);
+      this.selection = [];
+      this.toolMode = 'select';
+      window.requestAnimationFrame(() => this.fitToView(result.doc));
+      this.showToast(`Diagram "${result.doc.title}" berhasil diimpor.`);
+    };
+    reader.onerror = () => {
+      this.showToast('Gagal membaca file JSON.', 'error');
+    };
+    reader.readAsText(file);
+  };
+
+  handleGlobalKeyDown = (e: KeyboardEvent) => {
+    if (this.exportModalOpen || this.shortcutHelpOpen) return;
+
+    const target = e.target as HTMLElement | null;
+    const isEditing =
+      target &&
+      (target.tagName === 'INPUT' ||
+        target.tagName === 'TEXTAREA' ||
+        target.tagName === 'SELECT' ||
+        target.isContentEditable);
+    if (isEditing) return;
+
+    const meta = e.metaKey || e.ctrlKey;
+    const key = e.key.toLowerCase();
+
+    if (meta && e.altKey && key === 'c') {
+      e.preventDefault();
+      this.copyStyle();
+      return;
+    }
+    if (meta && e.altKey && key === 'v') {
+      e.preventDefault();
+      this.pasteStyle();
+      return;
+    }
+
+    if (meta && !e.altKey) {
+      if (key === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) this.redo();
+        else this.undo();
+        return;
+      }
+      if (key === 'y') {
+        e.preventDefault();
+        this.redo();
+        return;
+      }
+      if (key === 'd') {
+        e.preventDefault();
+        this.duplicateSelected();
+        return;
+      }
+      if (key === 'a') {
+        e.preventDefault();
+        this.selectAll();
+        return;
+      }
+      if (key === 'c') {
+        e.preventDefault();
+        this.copy();
+        return;
+      }
+      if (key === 'x') {
+        e.preventDefault();
+        this.cut();
+        return;
+      }
+      if (key === 'v') {
+        e.preventDefault();
+        void this.paste();
+        return;
+      }
+      if (key === 'l') {
+        e.preventDefault();
+        this.toggleLock();
+        return;
+      }
+      if (e.key === '=' || e.key === '+') {
+        e.preventDefault();
+        this.viewport = {
+          ...this.viewport,
+          zoom: Math.min(2.2, Number((this.viewport.zoom + 0.15).toFixed(2))),
+        };
+        return;
+      }
+      if (e.key === '-') {
+        e.preventDefault();
+        this.viewport = {
+          ...this.viewport,
+          zoom: Math.max(0.35, Number((this.viewport.zoom - 0.15).toFixed(2))),
+        };
+        return;
+      }
+      if (e.key === '0') {
+        e.preventDefault();
+        this.viewport = { ...this.viewport, zoom: 1 };
+        return;
+      }
+    }
+
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      if (this.selection.length > 0) {
+        e.preventDefault();
+        this.deleteSelected();
+      }
+      return;
+    }
+
+    if (
+      this.selection.length > 0 &&
+      !meta &&
+      !e.altKey &&
+      ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)
+    ) {
+      e.preventDefault();
+      const step = e.shiftKey ? GRID_SIZE : 1;
+      const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+      const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+      const sel = this.selection;
+      this.setDocument((prev) => nudgeSelection(prev, sel, dx, dy), 'nudge');
+      return;
+    }
+
+    if (!meta && !e.altKey) {
+      if (key === 'v') this.toolMode = 'select';
+      else if (key === 'h') this.toolMode = 'pan';
+      else if (key === 'c') this.toolMode = 'connect';
+      else if (key === 't') this.toolMode = 'text';
+      else if (key === 'g') this.quickAddGroup(CATALOG_GROUPS[0]);
+      else if (e.key === ']') this.reorder(e.shiftKey ? 'front' : 'forward');
+      else if (e.key === '[') this.reorder(e.shiftKey ? 'back' : 'backward');
+      else if (e.key === '?') this.shortcutHelpOpen = !this.shortcutHelpOpen;
+      else if (e.key === 'Escape') {
+        this.selection = [];
+        this.toolMode = 'select';
+        this.contextMenu = null;
+      }
+    }
+  };
+}
+
+export function createEditorStore(initialDoc?: DiagramDocument): EditorStore {
+  return new EditorStore(initialDoc);
+}
