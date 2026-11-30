@@ -1,0 +1,262 @@
+name: Release InfraSketch
+
+on:
+  push:
+    tags:
+      - 'v[0-9]*.[0-9]*.[0-9]*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing SemVer tag to release (e.g. v0.1.0). Leave empty when running from a tag.'
+        required: false
+        type: string
+
+concurrency:
+  group: release-${{ github.event.inputs.tag != '' && format('refs/tags/{0}', github.event.inputs.tag) || github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Verify, Package & Publish Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve and validate release tag
+        id: meta
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          elif [ "$REF_TYPE" = "tag" ]; then
+            TAG="$REF_NAME"
+          else
+            echo "::error::Release workflow must run on a SemVer tag (vX.Y.Z) or with an existing 'tag' input."
+            exit 1
+          fi
+
+          if ! [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Invalid SemVer tag '$TAG'. Expected format: vX.Y.Z or vX.Y.Z-prerelease (e.g. v0.1.0)."
+            exit 1
+          fi
+
+          VERSION="${TAG#v}"
+          IS_PRERELEASE="false"
+          if [[ "$VERSION" == *-* ]]; then
+            IS_PRERELEASE="true"
+          fi
+
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout repository at release tag
+        uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ steps.meta.outputs.tag }}
+          fetch-depth: 0
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Check package.json version alignment
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          TAG_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          PKG_VERSION="$(bun -e "import { readFileSync } from 'node:fs'; console.log(JSON.parse(readFileSync('package.json', 'utf8')).version ?? '');")"
+          if [ "$PKG_VERSION" != "$TAG_VERSION" ]; then
+            echo "::warning::package.json version ($PKG_VERSION) differs from tag $TAG ($TAG_VERSION). Run 'npm version $TAG_VERSION --no-git-tag-version' before tagging to keep versions aligned."
+            {
+              echo "### Version Notice"
+              echo "- Tag version: \`$TAG_VERSION\`"
+              echo "- \`package.json\` version: \`$PKG_VERSION\` (mismatch)"
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "package.json version matches tag ($PKG_VERSION)."
+          fi
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Run typecheck, lint, test, and build
+        run: |
+          bun run typecheck
+          bun run lint
+          bun run test
+          bun run build
+
+      - name: Package static web bundle and checksums
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          mkdir -p release-assets
+          TAR_NAME="infrasketch-${TAG}-dist.tar.gz"
+          ZIP_NAME="infrasketch-${TAG}-dist.zip"
+
+          tar -C dist -czf "release-assets/${TAR_NAME}" .
+          (cd dist && zip -qr "../release-assets/${ZIP_NAME}" .)
+
+          (cd release-assets && sha256sum "${TAR_NAME}" "${ZIP_NAME}" > SHA256SUMS.txt)
+          cat release-assets/SHA256SUMS.txt
+
+      - name: Generate release notes
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          TAG_VERSION: ${{ steps.meta.outputs.version }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          NOTES_FILE: ${{ runner.temp }}/RELEASE_NOTES.md
+        run: |
+          bun -e '
+          import { execFileSync } from "node:child_process";
+          import { writeFileSync } from "node:fs";
+
+          const tag = process.env.TAG;
+          const version = process.env.TAG_VERSION;
+          const isPrerelease = process.env.IS_PRERELEASE === "true";
+          const repo = process.env.GITHUB_REPOSITORY || "";
+          const serverUrl = process.env.GITHUB_SERVER_URL || "https://github.com";
+          const notesFile = process.env.NOTES_FILE;
+          const repoUrl = `${serverUrl}/${repo}`;
+          const imageRef = `ghcr.io/${repo.toLowerCase()}:${version}`;
+          const semverRe = /^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$/;
+
+          const git = (args) => execFileSync("git", args, { encoding: "utf8" }).trim();
+
+          let prevTag = "";
+          try {
+            const candidates = git([
+              "-c",
+              "versionsort.suffix=-",
+              "tag",
+              "--merged",
+              `${tag}^`,
+              "--list",
+              "v[0-9]*.[0-9]*.[0-9]*",
+              "--sort=-v:refname",
+            ])
+              .split("\n")
+              .map((s) => s.trim())
+              .filter(Boolean);
+
+            for (const candidate of candidates) {
+              if (candidate === tag) continue;
+              if (!semverRe.test(candidate)) continue;
+              if (!isPrerelease && candidate.includes("-")) continue;
+              prevTag = candidate;
+              break;
+            }
+          } catch {
+            prevTag = "";
+          }
+
+          const range = prevTag ? `${prevTag}..${tag}` : tag;
+          const logRaw = git(["log", "--no-merges", "--format=%H%x1f%s", range]);
+
+          const groups = {
+            breaking: [],
+            features: [],
+            fixes: [],
+            improvements: [],
+            other: [],
+          };
+
+          for (const line of logRaw.split("\n").filter(Boolean)) {
+            const sepIndex = line.indexOf("\x1f");
+            if (sepIndex === -1) continue;
+            const sha = line.slice(0, sepIndex);
+            const subject = line.slice(sepIndex + 1);
+            const shortSha = sha.slice(0, 7);
+            const commitLink = `([\`${shortSha}\`](${repoUrl}/commit/${sha}))`;
+
+            const match = subject.match(/^([a-zA-Z]+)(?:\(([^)]+)\))?(!)?:\s*(.+)$/);
+            if (!match) {
+              groups.other.push(`- ${subject} ${commitLink}`);
+              continue;
+            }
+
+            const [, rawType, scope, bang, desc] = match;
+            const type = rawType.toLowerCase();
+            const entry = scope ? `- **${scope}:** ${desc} ${commitLink}` : `- ${desc} ${commitLink}`;
+
+            if (bang) groups.breaking.push(entry);
+            else if (type === "feat") groups.features.push(entry);
+            else if (type === "fix") groups.fixes.push(entry);
+            else if (["perf", "refactor", "style"].includes(type)) groups.improvements.push(entry);
+            else groups.other.push(entry);
+          }
+
+          const sections = [];
+          if (groups.breaking.length) sections.push(`### Breaking Changes\n${groups.breaking.join("\n")}`);
+          if (groups.features.length) sections.push(`### Features\n${groups.features.join("\n")}`);
+          if (groups.fixes.length) sections.push(`### Bug Fixes\n${groups.fixes.join("\n")}`);
+          if (groups.improvements.length) sections.push(`### Improvements\n${groups.improvements.join("\n")}`);
+          if (groups.other.length) sections.push(`### Maintenance & Other Changes\n${groups.other.join("\n")}`);
+
+          const changelog = sections.length
+            ? sections.join("\n\n")
+            : "_No commit changes recorded for this release._";
+
+          const notes = [
+            `## What'\''s Changed`,
+            "",
+            changelog,
+            "",
+            "## Self-Hosting & Deployment",
+            "",
+            "### Docker (GHCR)",
+            "```bash",
+            `docker pull ${imageRef}`,
+            `docker run -d --name infrasketch -p 5758:5758 --restart unless-stopped ${imageRef}`,
+            "```",
+            "",
+            "### Static Web Bundle",
+            "```bash",
+            "sha256sum -c SHA256SUMS.txt --ignore-missing",
+            "mkdir -p /var/www/infrasketch",
+            `tar -xzf infrasketch-${tag}-dist.tar.gz -C /var/www/infrasketch`,
+            "```",
+          ];
+
+          if (prevTag) {
+            notes.push("", `**Full Changelog**: ${repoUrl}/compare/${prevTag}...${tag}`);
+          }
+
+          writeFileSync(notesFile, notes.join("\n") + "\n", "utf8");
+          '
+          cat "$NOTES_FILE"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          IS_PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+          NOTES_FILE: ${{ runner.temp }}/RELEASE_NOTES.md
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            PRERELEASE_FLAG="--prerelease=false"
+            if [ "$IS_PRERELEASE" = "true" ]; then
+              PRERELEASE_FLAG="--prerelease=true"
+            fi
+            gh release edit "$TAG" \
+              --title "InfraSketch $TAG" \
+              --notes-file "$NOTES_FILE" \
+              "$PRERELEASE_FLAG"
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            PRERELEASE_ARGS=()
+            if [ "$IS_PRERELEASE" = "true" ]; then
+              PRERELEASE_ARGS=(--prerelease)
+            fi
+            gh release create "$TAG" release-assets/* \
+              --title "InfraSketch $TAG" \
+              --notes-file "$NOTES_FILE" \
+              --verify-tag \
+              "${PRERELEASE_ARGS[@]}"
+          fi
