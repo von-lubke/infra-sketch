@@ -1,5 +1,6 @@
 import architectsWoff2Url from '@fontsource/architects-daughter/files/architects-daughter-latin-400-normal.woff2?url';
 import jetbrainsWoff2Url from '@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2?url';
+import { buildSvgFontFaceCss } from './diagramCodec';
 
 let cachedFontCssPromise: Promise<string> | null = null;
 
@@ -32,18 +33,7 @@ export function getEmbeddedSvgFontStyle(): Promise<string> {
         fetchAsBase64DataUrl(jetbrainsWoff2Url),
       ]);
 
-      const rules: string[] = [];
-      if (sketchData) {
-        rules.push(
-          `@font-face{font-family:"Architects Daughter";font-style:normal;font-weight:400;src:url("${sketchData}") format("woff2");}`
-        );
-      }
-      if (monoData) {
-        rules.push(
-          `@font-face{font-family:"JetBrains Mono";font-style:normal;font-weight:400;src:url("${monoData}") format("woff2");}`
-        );
-      }
-      return rules.join('\n');
+      return buildSvgFontFaceCss(sketchData, monoData);
     })();
   }
   return cachedFontCssPromise;

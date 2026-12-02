@@ -30,6 +30,7 @@ Rancang topologi multi-cloud (AWS, GCP, Azure, Kubernetes, dan komponen generik)
 - [Cara Pasang (Instalasi)](#cara-pasang-instalasi)
 - [Menjalankan dengan Docker](#menjalankan-dengan-docker)
 - [Cara Menggunakan](#cara-menggunakan)
+- [Integrasi AI Agent (SKILL.md)](#integrasi-ai-agent-skillmd)
 - [Pintasan Keyboard](#pintasan-keyboard)
 - [Struktur Proyek](#struktur-proyek)
 - [Skrip yang Tersedia](#skrip-yang-tersedia)
@@ -129,6 +130,40 @@ Buka `http://localhost:5758` di browser.
 
 ---
 
+## Integrasi AI Agent (`SKILL.md`)
+
+InfraSketch menyediakan **Agent Skill** berstandar terbuka di [skills/infra-sketch/SKILL.md](skills/infra-sketch/SKILL.md) (beserta symlink workspace [.agents/skills/infra-sketch](.agents/skills/infra-sketch)) sehingga AI coding agent (Antigravity, Claude Code, Codex, Cursor, dll.) dapat merancang, mengedit, memvalidasi, dan merender diagram arsitektur langsung dari terminal tanpa browser.
+
+### Pemasangan ke Proyek Lain
+
+```bash
+npx skills add von-lubke/infra-sketch
+```
+
+Atau salin folder `skills/infra-sketch/` ke direktori `.agents/skills/` proyek Anda.
+
+### CLI Helper untuk AI Agent
+
+Skrip mandiri `skills/infra-sketch/scripts/infrasketch.mjs` (tanpa dependensi eksternal, cukup Node.js v18+) menyediakan perintah berikut:
+
+```bash
+# Lihat katalog 48 komponen, 4 container, ikon, & tema warna
+node skills/infra-sketch/scripts/infrasketch.mjs catalog --json
+
+# Ekspor salah satu template bawaan sebagai starter JSON
+node skills/infra-sketch/scripts/infrasketch.mjs templates --id three-tier -o arch.infrasketch.json
+
+# Validasi skema v2, referensi katalog, containment, & deteksi tumpang-tindih
+node skills/infra-sketch/scripts/infrasketch.mjs validate arch.infrasketch.json --strict
+
+# Validasi dan render langsung ke SVG bergaya sketsa Rough.js
+node skills/infra-sketch/scripts/infrasketch.mjs render arch.infrasketch.json -o arch.svg --strict
+```
+
+File `*.infrasketch.json` yang dihasilkan oleh AI agent juga dapat langsung dibuka di aplikasi web InfraSketch melalui tombol **Import JSON** untuk penyuntingan visual atau ekspor PNG resolusi tinggi.
+
+---
+
 ## Pintasan Keyboard
 
 | Pintasan | Fungsi |
@@ -156,9 +191,15 @@ Buka `http://localhost:5758` di browser.
 
 ```text
 infra-sketch/
+├── .agents/skills/
+│   └── infra-sketch               # Symlink ke ../../skills/infra-sketch untuk auto-discovery agent
 ├── .github/workflows/
 │   ├── docker.yml                 # CI: typecheck, lint, test, build & push image Docker ke GHCR
 │   └── release.yml                # Release CI: validasi SemVer, arsip dist, checksum, & GitHub Release
+├── skills/infra-sketch/
+│   ├── SKILL.md                   # Instruksi Agent Skill (skema v2, aturan layout, alur kerja)
+│   ├── references/catalog.md      # Referensi lengkap 48 komponen, 4 container, 22 ikon, & 7 tema
+│   └── scripts/infrasketch.mjs    # CLI mandiri tanpa dependensi untuk validasi & render SVG
 ├── Dockerfile                     # Multi-stage Docker (Bun builder + Nginx non-root port 5758)
 ├── index.html                     # Entry HTML
 ├── public/                        # Logo InfraSketch & ikon favicon multi-ukuran
@@ -195,13 +236,17 @@ infra-sketch/
     │       ├── SketchEdgeItem.svelte   # Renderer SVG konektor berlabel & reconnect handle
     │       ├── SketchTextItem.svelte   # Renderer SVG sticky note & teks bebas
     │       └── canvasTypes.ts     # State drag, tipe resize, & helper geometri kanvas
-    └── utils/
-        ├── domActions.ts          # Svelte actions (focusOnMount & nonPassiveWheel)
-        ├── roughSvg.ts            # Generator path sketsa RoughJS
-        ├── geometry.ts            # Anchor port, Bezier, orthogonal routing, bounds, & containment
-        ├── diagramOps.ts          # Kloning, clipboard, nudge, z-order, & gaya
-        ├── fonts.ts               # Embed WOFF2 lokal untuk export SVG offline
-        └── exportImport.ts        # Validasi/migrasi JSON v1→v2, Canvas PNG, & SVG builder
+    ├── utils/
+    │   ├── domActions.ts          # Svelte actions (focusOnMount & nonPassiveWheel)
+    │   ├── roughSvg.ts            # Generator path sketsa RoughJS
+    │   ├── geometry.ts            # Anchor port, Bezier, orthogonal routing, bounds, & containment
+    │   ├── diagramOps.ts          # Kloning, clipboard, nudge, z-order, & gaya
+    │   ├── diagramCodec.ts        # Validasi/migrasi JSON v1→v2 & builder SVG isomorfik
+    │   ├── diagramValidation.ts   # Validasi skema v2, containment, & layout overlap untuk AI/CLI
+    │   ├── fonts.ts               # Embed WOFF2 lokal untuk export SVG offline
+    │   └── exportImport.ts        # Re-export codec, Canvas PNG, & unduhan file browser
+    └── cli/
+        └── infrasketch.ts         # Source CLI validator & SVG renderer untuk Agent Skill
 ```
 
 ---
@@ -212,6 +257,7 @@ infra-sketch/
 | :--- | :--- |
 | `dev` | Menjalankan server pengembangan Vite di port `3000` (`--host=0.0.0.0`) |
 | `build` | Mem-build aplikasi produksi ke folder `dist/` |
+| `build:skill` | Mem-bundle `src/cli/infrasketch.ts` ke `skills/infra-sketch/scripts/infrasketch.mjs` |
 | `preview` | Pratinjau lokal hasil `build` |
 | `typecheck` | Pengecekan tipe TypeScript & template Svelte (`svelte-check`) |
 | `lint` | Pengecekan kode dengan Oxlint (`oxlint src`) |

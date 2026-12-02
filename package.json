@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "vite build",
+    "build:skill": "rolldown src/cli/infrasketch.ts --file skills/infra-sketch/scripts/infrasketch.mjs --format esm --platform node --banner \"#!/usr/bin/env node\" && chmod +x skills/infra-sketch/scripts/infrasketch.mjs",
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "typecheck": "svelte-check --tsconfig ./tsconfig.json",
