@@ -140,4 +140,56 @@ describe('CatalogSidebar', () => {
     });
     expect(awsTab.getAttribute('aria-selected')).toBe('true');
   });
+
+  it('renders icon-only generic cloud components, sticky note, and free text with hover tooltips when collapsed', async () => {
+    const onQuickAddNode = vi.fn();
+    const onQuickAddText = vi.fn();
+    const { container } = render(CatalogSidebar, {
+      props: {
+        collapsed: true,
+        onToggleCollapse: vi.fn(),
+        onQuickAddNode,
+        onQuickAddGroup: vi.fn(),
+        onQuickAddText,
+      },
+    });
+
+    const buttons = Array.from(container.querySelectorAll('button'));
+    // Expand button + 10 generic components + Sticky Note + Teks Bebas = 13 buttons
+    expect(buttons).toHaveLength(13);
+
+    const clientBtn = container.querySelector(
+      'button[aria-label="Client / Web"]'
+    ) as HTMLButtonElement | null;
+    const noteBtn = container.querySelector(
+      'button[aria-label="Sticky Note"]'
+    ) as HTMLButtonElement | null;
+    const textBtn = container.querySelector(
+      'button[aria-label="Teks Bebas"]'
+    ) as HTMLButtonElement | null;
+
+    expect(clientBtn).not.toBeNull();
+    expect(noteBtn).not.toBeNull();
+    expect(textBtn).not.toBeNull();
+
+    await act(() => {
+      clientBtn?.dispatchEvent(new MouseEvent('mouseenter', { bubbles: false }));
+    });
+    const tooltip = container.querySelector('[role="tooltip"]');
+    expect(tooltip?.textContent).toContain('Client / Web');
+
+    await act(() => {
+      clientBtn?.dispatchEvent(new MouseEvent('mouseleave', { bubbles: false }));
+    });
+    expect(container.querySelector('[role="tooltip"]')).toBeNull();
+
+    await act(() => {
+      clientBtn?.click();
+      noteBtn?.click();
+      textBtn?.click();
+    });
+    expect(onQuickAddNode).toHaveBeenCalledTimes(1);
+    expect(onQuickAddText).toHaveBeenNthCalledWith(1, 'note');
+    expect(onQuickAddText).toHaveBeenNthCalledWith(2, 'text');
+  });
 });

@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { ARCHITECTURE_TEMPLATES } from '../data/templates';
 import {
+  alignSelection,
   applyCopiedStyle,
   buildClipboardEnvelope,
   cloneElements,
+  distributeSelection,
   extractCopiedStyle,
   nudgeSelection,
   parseClipboardEnvelope,
@@ -85,5 +87,71 @@ describe('diagramOps', () => {
     expect(style?.colorTheme).toBe('rose');
     const updated = applyCopiedStyle(doc, [{ kind: 'node', id: 'node-client' }], style!);
     expect(updated.nodes.find((n) => n.id === 'node-client')?.colorTheme).toBe('rose');
+  });
+
+  it('aligns multi-selected items across modes, skips locked items, and moves group children without double-shift', () => {
+    const doc = ARCHITECTURE_TEMPLATES[0].build();
+    const sel = [
+      { kind: 'node' as const, id: 'node-client' },
+      { kind: 'group' as const, id: 'grp-pub-sub' },
+      { kind: 'node' as const, id: 'node-lb' }, // child of grp-pub-sub -> must move rigidly with group
+    ];
+
+    const origGroup = doc.groups.find((g) => g.id === 'grp-pub-sub')!;
+    const origLb = doc.nodes.find((n) => n.id === 'node-lb')!;
+    const relOffsetY = origLb.y - origGroup.y;
+
+    const alignedTop = alignSelection(doc, sel, 'top');
+    const clientAfter = alignedTop.nodes.find((n) => n.id === 'node-client')!;
+    const groupAfter = alignedTop.groups.find((g) => g.id === 'grp-pub-sub')!;
+    const lbAfter = alignedTop.nodes.find((n) => n.id === 'node-lb')!;
+
+    expect(clientAfter.y).toBe(groupAfter.y);
+    expect(lbAfter.y - groupAfter.y).toBe(relOffsetY);
+
+    // Locked items stay untouched
+    const lockedDoc = ARCHITECTURE_TEMPLATES[0].build();
+    lockedDoc.nodes[0].locked = true;
+    const origLockedX = lockedDoc.nodes[0].x;
+    const alignedLeft = alignSelection(
+      lockedDoc,
+      [
+        { kind: 'node', id: lockedDoc.nodes[0].id },
+        { kind: 'node', id: lockedDoc.nodes[1].id },
+      ],
+      'left'
+    );
+    expect(alignedLeft.nodes[0].x).toBe(origLockedX);
+  });
+
+  it('distributes 3 or more items evenly and no-ops for fewer than 3', () => {
+    const doc = ARCHITECTURE_TEMPLATES[0].build();
+    const n1 = { ...doc.nodes[0], id: 'd1', x: 0, y: 100, width: 100, height: 60, parentId: undefined };
+    const n2 = { ...doc.nodes[0], id: 'd2', x: 140, y: 100, width: 100, height: 60, parentId: undefined };
+    const n3 = { ...doc.nodes[0], id: 'd3', x: 400, y: 100, width: 100, height: 60, parentId: undefined };
+    const testDoc = { ...doc, groups: [], nodes: [n1, n2, n3], edges: [], texts: [] };
+
+    const noop = distributeSelection(
+      testDoc,
+      [
+        { kind: 'node', id: 'd1' },
+        { kind: 'node', id: 'd3' },
+      ],
+      'horizontal'
+    );
+    expect(noop).toBe(testDoc);
+
+    const dist = distributeSelection(
+      testDoc,
+      [
+        { kind: 'node', id: 'd1' },
+        { kind: 'node', id: 'd2' },
+        { kind: 'node', id: 'd3' },
+      ],
+      'horizontal'
+    );
+    expect(dist.nodes.find((n) => n.id === 'd1')!.x).toBe(0);
+    expect(dist.nodes.find((n) => n.id === 'd2')!.x).toBe(200);
+    expect(dist.nodes.find((n) => n.id === 'd3')!.x).toBe(400);
   });
 });

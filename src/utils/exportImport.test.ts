@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { ARCHITECTURE_TEMPLATES } from '../data/templates';
-import { buildDiagramSvgString, parseAndValidateDiagramJson } from './exportImport';
+import {
+  buildDiagramSvgString,
+  extractDiagramJsonFromSvg,
+  parseAndValidateDiagramJson,
+} from './exportImport';
 
 describe('exportImport', () => {
   it('migrates v1 JSON documents to v2, infers containment, deduplicates IDs, and removes self-loops', () => {
@@ -57,5 +61,28 @@ describe('exportImport', () => {
     expect(res!.svg.startsWith('<svg ')).toBe(true);
     expect(res!.svg).toContain('Auth &amp; &lt;Gateway&gt;');
     expect(res!.svg.endsWith('</svg>')).toBe(true);
+
+    // Embedded editable metadata round-trip
+    const extracted = extractDiagramJsonFromSvg(res!.svg);
+    expect(extracted).not.toBeNull();
+    const reparsed = parseAndValidateDiagramJson(extracted!);
+    expect(reparsed.ok).toBe(true);
+    if (reparsed.ok) {
+      expect(reparsed.doc.title).toBe(doc.title);
+      expect(reparsed.doc.nodes).toHaveLength(doc.nodes.length);
+      expect(reparsed.doc.nodes[0].label).toBe('Auth & <Gateway>');
+    }
+  });
+
+  it('omits SVG metadata when embedDocument is false', () => {
+    const doc = ARCHITECTURE_TEMPLATES[0].build();
+    const res = buildDiagramSvgString(doc, {
+      background: 'white',
+      padding: 24,
+      selectionOnly: false,
+      embedDocument: false,
+    });
+    expect(res).not.toBeNull();
+    expect(extractDiagramJsonFromSvg(res!.svg)).toBeNull();
   });
 });

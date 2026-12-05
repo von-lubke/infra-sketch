@@ -3,25 +3,24 @@
   import CatalogSidebar from './components/CatalogSidebar.svelte';
   import Canvas from './components/canvas/Canvas.svelte';
   import ContextMenu from './components/ContextMenu.svelte';
+  import DiagramLibraryDrawer from './components/DiagramLibraryDrawer.svelte';
   import ExportModal from './components/ExportModal.svelte';
   import Header from './components/Header.svelte';
   import InspectorPanel from './components/InspectorPanel.svelte';
   import ShortcutHelpModal from './components/ShortcutHelpModal.svelte';
+  import YamlImportModal from './components/YamlImportModal.svelte';
   import { CATALOG_GROUPS } from './data/catalog';
   import { createEditorStore, STORAGE_KEY } from './stores/editor.svelte';
 
   const editor = createEditorStore();
 
-  // Debounced auto-save to localStorage
+  // Debounced auto-save to IndexedDB library + localStorage cache
   $effect(() => {
-    const currentDoc = editor.doc;
+    void editor.doc;
+    void editor.activeDiagramId;
     const timer = window.setTimeout(() => {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(currentDoc));
-      } catch {
-        // Ignore storage quota errors silently
-      }
-    }, 400);
+      void editor.persistActiveDiagram();
+    }, 450);
     return () => window.clearTimeout(timer);
   });
 
@@ -34,6 +33,8 @@
   }
 
   onMount(() => {
+    void editor.initLibrary();
+
     // Reveal scrollbars briefly while any container is actively scrolling
     const timers = new WeakMap<HTMLElement, number>();
     const onScroll = (e: Event) => {
@@ -66,9 +67,15 @@
 <div class="h-screen w-screen flex flex-col overflow-hidden bg-slate-50 text-slate-900">
   <Header
     title={editor.doc.title}
+    libraryRecords={editor.libraryRecords}
+    activeDiagramId={editor.activeDiagramId}
+    onOpenLibrary={() => (editor.libraryOpen = true)}
+    onSelectDiagram={(id) => void editor.switchDiagram(id)}
+    onCreateBlank={() => void editor.createBlankDiagram()}
     onTitleChange={(title) => editor.setDocument((prev) => ({ ...prev, title }))}
     onSelectTemplate={editor.selectTemplate}
-    onImportJsonFile={editor.importJsonFile}
+    onImportJsonFile={editor.importFile}
+    onOpenYamlImport={() => (editor.yamlImportModalOpen = true)}
     onExportJson={editor.exportJson}
     onOpenExportModal={() => (editor.exportModalOpen = true)}
     hasElements={editor.hasElements}
@@ -117,6 +124,8 @@
       onLoadStarterTemplate={editor.loadStarterTemplateById}
       onOpenShortcutHelp={() => (editor.shortcutHelpOpen = true)}
       onOpenContextMenu={(menu) => (editor.contextMenu = menu)}
+      onImportFile={editor.importFile}
+      onAutoLayout={() => editor.autoLayout('LR')}
       onContainerRef={editor.setCanvasContainer}
     />
 
@@ -128,12 +137,15 @@
       selectedText={editor.selectedText}
       hasCopiedStyle={Boolean(editor.copiedStyle)}
       isSelectionLocked={editor.isSelectionLocked}
+      movableSelectionCount={editor.movableSelectionCount}
       onUpdateNode={editor.updateNode}
       onUpdateGroup={editor.updateGroup}
       onUpdateEdge={editor.updateEdge}
       onUpdateText={editor.updateText}
       onBulkSetColor={editor.bulkSetColor}
       onReorder={editor.reorder}
+      onAlign={editor.alignSelected}
+      onDistribute={editor.distributeSelected}
       onToggleLock={editor.toggleLock}
       onCopyStyle={editor.copyStyle}
       onPasteStyle={editor.pasteStyle}
@@ -143,10 +155,28 @@
     />
   </div>
 
+  <DiagramLibraryDrawer
+    open={editor.libraryOpen}
+    records={editor.libraryRecords}
+    activeId={editor.activeDiagramId}
+    onClose={() => (editor.libraryOpen = false)}
+    onSelect={(id) => void editor.switchDiagram(id)}
+    onCreateBlank={() => void editor.createBlankDiagram()}
+    onDuplicate={(id) => void editor.duplicateDiagram(id)}
+    onDelete={(id) => void editor.deleteDiagram(id)}
+  />
+
+  <YamlImportModal
+    open={editor.yamlImportModalOpen}
+    onClose={() => (editor.yamlImportModalOpen = false)}
+    onImport={editor.importYamlText}
+  />
+
   <ExportModal
     open={editor.exportModalOpen}
     doc={editor.doc}
     selection={editor.selection}
+    onExportJson={editor.exportJson}
     onClose={() => (editor.exportModalOpen = false)}
     onNotify={editor.showToast}
   />

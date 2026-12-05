@@ -1094,18 +1094,4 @@ export const ARCHITECTURE_TEMPLATES: ArchitectureTemplate[] = [
       ],
     }),
   },
-  {
-    id: 'blank',
-    name: 'Kanvas Kosong',
-    description: 'Mulai diagram arsitektur infrastruktur dari nol',
-    build: () => ({
-      version: 2,
-      title: 'Arsitektur Baru',
-      updatedAt: new Date().toISOString(),
-      groups: [],
-      nodes: [],
-      texts: [],
-      edges: [],
-    }),
-  },
 ];

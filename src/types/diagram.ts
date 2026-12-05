@@ -150,6 +150,18 @@ export interface ExportOptions {
   scale: 1 | 2 | 3;
   padding: number;
   selectionOnly: boolean;
+  embedDocument?: boolean;
+}
+
+export interface DiagramRecord {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+  doc: DiagramDocument;
+  nodeCount: number;
+  groupCount: number;
+  edgeCount: number;
 }
 
 export interface ContextMenuState {

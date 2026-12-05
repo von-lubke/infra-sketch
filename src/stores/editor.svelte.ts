@@ -16,6 +16,7 @@ import type {
   ContextMenuState,
   CopiedStyle,
   DiagramDocument,
+  DiagramRecord,
   EndpointKind,
   InfraEdge,
   InfraGroup,
@@ -27,12 +28,17 @@ import type {
   ViewportUpdater,
 } from '../types/diagram';
 import {
+  type AlignMode,
+  alignSelection,
   applyCopiedStyle,
   buildClipboardEnvelope,
   type ClipboardEnvelope,
   cloneElements,
   deleteSelection,
+  type DistributeAxis,
+  distributeSelection,
   extractCopiedStyle,
+  getTopLevelMovableItems,
   nudgeSelection,
   parseClipboardEnvelope,
   pasteClipboardEnvelope,
@@ -40,7 +46,9 @@ import {
   reorderSelection,
   selectionHas,
 } from '../utils/diagramOps';
-import { exportDiagramToJson, parseAndValidateDiagramJson } from '../utils/exportImport';
+import { autoLayoutDiagram, type LayoutDirection } from '../utils/autoLayout';
+import { exportDiagramToJson, parseAndValidateDiagramJson, parseImportedFile } from '../utils/exportImport';
+import { type IacFormat, importIacYaml } from '../utils/iacImport';
 import {
   computeDiagramBounds,
   findSmallestContainingGroup,
@@ -53,6 +61,14 @@ import {
   historyReducer,
   type HistoryState,
 } from './history';
+import {
+  buildDiagramRecord,
+  deleteDiagramRecord,
+  initializeLibrary,
+  listDiagramRecords,
+  saveDiagramRecord,
+  setActiveDiagramId,
+} from './libraryStorage';
 
 export const STORAGE_KEY = 'infrasketch:document:v1';
 export const CLIPBOARD_STORAGE_KEY = 'infrasketch:clipboard:v1';
@@ -94,6 +110,10 @@ export class EditorStore {
   sidebarCollapsed = $state(false);
   exportModalOpen = $state(false);
   shortcutHelpOpen = $state(false);
+  libraryOpen = $state(false);
+  yamlImportModalOpen = $state(false);
+  activeDiagramId = $state<string>('doc-default');
+  libraryRecords = $state.raw<DiagramRecord[]>([]);
   contextMenu = $state<ContextMenuState | null>(null);
   copiedStyle = $state<CopiedStyle | null>(null);
   clipboardFallback = $state.raw<ClipboardEnvelope | null>(loadInitialClipboard());
@@ -102,6 +122,7 @@ export class EditorStore {
   canvasContainerEl: HTMLDivElement | null = null;
   private toastTimer: number | null = null;
   private clipboardCache: ClipboardEnvelope | null = null;
+  private activeCreatedAt = new Date().toISOString();
 
   constructor(initialDoc?: DiagramDocument) {
     if (initialDoc) {
@@ -149,6 +170,8 @@ export class EditorStore {
   hasElements = $derived(
     this.doc.nodes.length > 0 || this.doc.groups.length > 0 || this.doc.texts.length > 0
   );
+
+  movableSelectionCount = $derived(getTopLevelMovableItems(this.doc, this.selection).length);
 
   setCanvasContainer = (el: HTMLDivElement | null) => {
     this.canvasContainerEl = el;
@@ -608,6 +631,25 @@ export class EditorStore {
     this.setDocument((prev) => reorderSelection(prev, sel, direction));
   };
 
+  alignSelected = (mode: AlignMode) => {
+    if (this.movableSelectionCount < 2) return;
+    const sel = this.selection;
+    this.setDocument((prev) => alignSelection(prev, sel, mode));
+  };
+
+  distributeSelected = (axis: DistributeAxis) => {
+    if (this.movableSelectionCount < 3) return;
+    const sel = this.selection;
+    this.setDocument((prev) => distributeSelection(prev, sel, axis));
+  };
+
+  autoLayout = (direction: LayoutDirection = 'LR') => {
+    if (!this.hasElements) return;
+    this.setDocument((prev) => autoLayoutDiagram(prev, { direction, updateAnchors: true }));
+    window.requestAnimationFrame(() => this.fitToView(this.doc));
+    this.showToast('Layout diagram berhasil dirapikan.');
+  };
+
   toggleLock = () => {
     if (this.selection.length === 0) return;
     const sel = this.selection;
@@ -629,13 +671,148 @@ export class EditorStore {
     ];
   };
 
-  selectTemplate = (template: ArchitectureTemplate) => {
-    const nextDoc = template.build();
-    this.setDocument(() => nextDoc);
+  initLibrary = async () => {
+    const { records, activeRecord } = await initializeLibrary(() =>
+      ARCHITECTURE_TEMPLATES[0].build()
+    );
+    this.libraryRecords = records;
+    this.activeDiagramId = activeRecord.id;
+    this.activeCreatedAt = activeRecord.createdAt;
+    this.history = createInitialHistoryState(activeRecord.doc);
     this.selection = [];
     this.toolMode = 'select';
-    window.requestAnimationFrame(() => this.fitToView(nextDoc));
-    this.showToast(`Template "${template.name}" dimuat.`);
+    window.requestAnimationFrame(() => this.fitToView(activeRecord.doc));
+  };
+
+  persistActiveDiagram = async () => {
+    const currentDoc: DiagramDocument = {
+      ...this.doc,
+      version: 2,
+      updatedAt: new Date().toISOString(),
+    };
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(currentDoc));
+    } catch {
+      // Ignore storage quota errors silently
+    }
+    const record = buildDiagramRecord(currentDoc, this.activeDiagramId, this.activeCreatedAt);
+    await saveDiagramRecord(record);
+    setActiveDiagramId(record.id);
+    this.libraryRecords = await listDiagramRecords();
+  };
+
+  openNewDiagramRecord = async (nextDoc: DiagramDocument, toastText?: string) => {
+    await this.persistActiveDiagram();
+    const record = buildDiagramRecord({
+      ...nextDoc,
+      version: 2,
+      updatedAt: new Date().toISOString(),
+    });
+    await saveDiagramRecord(record);
+    this.activeDiagramId = record.id;
+    this.activeCreatedAt = record.createdAt;
+    setActiveDiagramId(record.id);
+    this.history = createInitialHistoryState(record.doc);
+    this.selection = [];
+    this.toolMode = 'select';
+    this.libraryRecords = await listDiagramRecords();
+    window.requestAnimationFrame(() => this.fitToView(record.doc));
+    if (toastText) this.showToast(toastText);
+  };
+
+  switchDiagram = async (id: string) => {
+    if (id === this.activeDiagramId) {
+      this.libraryOpen = false;
+      return;
+    }
+    await this.persistActiveDiagram();
+    const records = await listDiagramRecords();
+    const target = records.find((r) => r.id === id);
+    if (!target) return;
+    this.activeDiagramId = target.id;
+    this.activeCreatedAt = target.createdAt;
+    setActiveDiagramId(target.id);
+    this.history = createInitialHistoryState(target.doc);
+    this.selection = [];
+    this.toolMode = 'select';
+    this.libraryRecords = records;
+    this.libraryOpen = false;
+    window.requestAnimationFrame(() => this.fitToView(target.doc));
+  };
+
+  createBlankDiagram = async () => {
+    const blankDoc: DiagramDocument = {
+      version: 2,
+      title: 'Arsitektur Baru',
+      updatedAt: new Date().toISOString(),
+      groups: [],
+      nodes: [],
+      texts: [],
+      edges: [],
+    };
+    await this.openNewDiagramRecord(blankDoc, 'Diagram baru dibuat.');
+  };
+
+  duplicateDiagram = async (id: string) => {
+    await this.persistActiveDiagram();
+    const records = await listDiagramRecords();
+    const target = records.find((r) => r.id === id);
+    if (!target) return;
+    const clonedDoc: DiagramDocument = structuredClone(target.doc);
+    clonedDoc.title = `${target.title} (Salinan)`;
+    clonedDoc.updatedAt = new Date().toISOString();
+    await this.openNewDiagramRecord(clonedDoc, `Diagram "${clonedDoc.title}" diduplikat.`);
+  };
+
+  deleteDiagram = async (id: string) => {
+    await deleteDiagramRecord(id);
+    const remaining = await listDiagramRecords();
+    if (remaining.length === 0) {
+      const blankDoc: DiagramDocument = {
+        version: 2,
+        title: 'Arsitektur Baru',
+        updatedAt: new Date().toISOString(),
+        groups: [],
+        nodes: [],
+        texts: [],
+        edges: [],
+      };
+      const first = buildDiagramRecord(blankDoc);
+      await saveDiagramRecord(first);
+      this.activeDiagramId = first.id;
+      this.activeCreatedAt = first.createdAt;
+      setActiveDiagramId(first.id);
+      this.history = createInitialHistoryState(first.doc);
+      this.libraryRecords = [first];
+      this.selection = [];
+      this.showToast('Diagram dihapus.');
+      return;
+    }
+
+    this.libraryRecords = remaining;
+    if (id === this.activeDiagramId) {
+      const next = remaining[0];
+      this.activeDiagramId = next.id;
+      this.activeCreatedAt = next.createdAt;
+      setActiveDiagramId(next.id);
+      this.history = createInitialHistoryState(next.doc);
+      this.selection = [];
+      window.requestAnimationFrame(() => this.fitToView(next.doc));
+    }
+    this.showToast('Diagram dihapus dari library lokal.');
+  };
+
+  selectTemplate = (template: ArchitectureTemplate) => {
+    const nextDoc = template.build();
+    if (!this.hasElements) {
+      this.setDocument(() => nextDoc);
+      this.selection = [];
+      this.toolMode = 'select';
+      window.requestAnimationFrame(() => this.fitToView(nextDoc));
+      this.showToast(`Template "${template.name}" dimuat.`);
+      return;
+    }
+    void this.openNewDiagramRecord(nextDoc, `Template "${template.name}" dibuka sebagai diagram baru.`);
   };
 
   loadStarterTemplateById = (templateId: string) => {
@@ -660,29 +837,48 @@ export class EditorStore {
     this.showToast('File JSON berhasil diunduh.');
   };
 
-  importJsonFile = (file: File) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const text = typeof reader.result === 'string' ? reader.result : '';
-      const result = parseAndValidateDiagramJson(text);
+  importFile = async (file: File) => {
+    try {
+      const result = await parseImportedFile(file);
       if (!result.ok) {
         this.showToast(result.error, 'error');
         return;
       }
-      this.setDocument(() => result.doc);
-      this.selection = [];
-      this.toolMode = 'select';
-      window.requestAnimationFrame(() => this.fitToView(result.doc));
-      this.showToast(`Diagram "${result.doc.title}" berhasil diimpor.`);
-    };
-    reader.onerror = () => {
-      this.showToast('Gagal membaca file JSON.', 'error');
-    };
-    reader.readAsText(file);
+      await this.openNewDiagramRecord(
+        result.doc,
+        `Diagram "${result.doc.title}" (${result.sourceLabel}) berhasil diimpor.`
+      );
+    } catch {
+      this.showToast('Gagal membaca file yang dipilih.', 'error');
+    }
+  };
+
+  importJsonFile = (file: File) => {
+    void this.importFile(file);
+  };
+
+  importYamlText = (
+    yamlText: string,
+    format: IacFormat,
+    direction: LayoutDirection,
+    title?: string
+  ): { ok: true } | { ok: false; error: string } => {
+    const res = importIacYaml(yamlText, { format, direction, title });
+    if (!res.ok) return { ok: false, error: res.error };
+    const fmtLabel = res.detectedFormat === 'k8s' ? 'Kubernetes YAML' : 'Docker Compose';
+    void this.openNewDiagramRecord(res.doc, `${fmtLabel} "${res.doc.title}" berhasil diimpor.`);
+    return { ok: true };
   };
 
   handleGlobalKeyDown = (e: KeyboardEvent) => {
-    if (this.exportModalOpen || this.shortcutHelpOpen) return;
+    if (
+      this.exportModalOpen ||
+      this.shortcutHelpOpen ||
+      this.libraryOpen ||
+      this.yamlImportModalOpen
+    ) {
+      return;
+    }
 
     const target = e.target as HTMLElement | null;
     const isEditing =

@@ -14,9 +14,16 @@ import {
 } from '../data/catalog';
 import { ARCHITECTURE_TEMPLATES } from '../data/templates';
 import type { DiagramDocument, Provider } from '../types/diagram';
-import { buildDiagramSvgString, buildSvgFontFaceCss, VALID_PROVIDERS } from '../utils/diagramCodec';
+import { hydrateAndLayoutSemanticSpec, type LayoutDirection } from '../utils/autoLayout';
+import {
+  buildDiagramSvgString,
+  buildSvgFontFaceCss,
+  extractDiagramJsonFromSvg,
+  VALID_PROVIDERS,
+} from '../utils/diagramCodec';
 import { validateDiagramJson } from '../utils/diagramValidation';
 import { computeDiagramBounds } from '../utils/geometry';
+import { type IacFormat, importIacYaml } from '../utils/iacImport';
 
 interface ParsedArgs {
   positional: string[];
@@ -26,7 +33,18 @@ interface ParsedArgs {
 function parseCliArgs(argv: string[]): ParsedArgs {
   const positional: string[] = [];
   const flags: Record<string, string | boolean> = {};
-  const valueFlags = new Set(['-o', '--out', '--output', '--bg', '--padding', '--provider', '--id']);
+  const valueFlags = new Set([
+    '-o',
+    '--out',
+    '--output',
+    '--bg',
+    '--padding',
+    '--provider',
+    '--id',
+    '--direction',
+    '--format',
+    '--title',
+  ]);
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -75,6 +93,27 @@ function readInputText(inputPath: string): string {
     return readFileSync(0, 'utf8');
   }
   return readFileSync(resolve(inputPath), 'utf8');
+}
+
+function readDiagramInputText(inputPath: string): string {
+  const raw = readInputText(inputPath);
+  const trimmed = raw.trimStart();
+  if (trimmed.startsWith('<svg') || raw.includes('id="infrasketch-document"')) {
+    const extracted = extractDiagramJsonFromSvg(raw);
+    if (!extracted) {
+      fail(`SVG "${inputPath}" does not contain embedded InfraSketch metadata.`);
+    }
+    return extracted;
+  }
+  return raw;
+}
+
+function parseDirectionFlag(flags: Record<string, string | boolean>): LayoutDirection {
+  const raw = (getStringFlag(flags, '--direction') ?? 'LR').toUpperCase();
+  if (raw !== 'LR' && raw !== 'TB') {
+    fail(`Invalid --direction "${raw}". Expected "LR" or "TB".`);
+  }
+  return raw;
 }
 
 function writeOutputFile(outPath: string, content: string): string {
@@ -249,7 +288,7 @@ function handleValidate(positional: string[], flags: Record<string, string | boo
 
   let raw: string;
   try {
-    raw = readInputText(inputPath);
+    raw = readDiagramInputText(inputPath);
   } catch (err) {
     fail(`Cannot read "${inputPath}": ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -306,7 +345,7 @@ function handleRender(positional: string[], flags: Record<string, string | boole
 
   let raw: string;
   try {
-    raw = readInputText(inputPath);
+    raw = readDiagramInputText(inputPath);
   } catch (err) {
     fail(`Cannot read "${inputPath}": ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -330,10 +369,11 @@ function handleRender(positional: string[], flags: Record<string, string | boole
   }
 
   const noFonts = hasFlag(flags, '--no-fonts');
+  const embedDocument = !hasFlag(flags, '--no-metadata');
   const fontInfo = noFonts ? { css: '', embedded: false } : loadEmbeddedFontCss();
   const built = buildDiagramSvgString(
     result.normalizedDoc,
-    { background: bgArg, padding, selectionOnly: false },
+    { background: bgArg, padding, selectionOnly: false, embedDocument },
     undefined,
     fontInfo.css
   );
@@ -414,7 +454,7 @@ function handleInspect(positional: string[], flags: Record<string, string | bool
 
   let raw: string;
   try {
-    raw = readInputText(inputPath);
+    raw = readDiagramInputText(inputPath);
   } catch (err) {
     fail(`Cannot read "${inputPath}": ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -459,8 +499,110 @@ function handleInspect(positional: string[], flags: Record<string, string | bool
   }
 }
 
+function handleLayout(positional: string[], flags: Record<string, string | boolean>): void {
+  const inputPath = positional[0];
+  if (!inputPath) {
+    fail(
+      'Usage: infrasketch layout <input.json|-> [-o <output.json|->] [--direction LR|TB] [--preserve-anchors]'
+    );
+  }
+
+  const direction = parseDirectionFlag(flags);
+  const updateAnchors = !hasFlag(flags, '--preserve-anchors');
+  const outPath = getStringFlag(flags, '-o', '--out', '--output');
+
+  let raw: string;
+  try {
+    raw = readDiagramInputText(inputPath);
+  } catch (err) {
+    fail(`Cannot read "${inputPath}": ${err instanceof Error ? err.message : String(err)}`);
+  }
+
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(raw);
+  } catch {
+    fail('Input is not valid JSON.');
+  }
+
+  const laidOut = hydrateAndLayoutSemanticSpec(parsedJson, { direction, updateAnchors });
+  if (!laidOut.ok) {
+    fail(laidOut.error);
+  }
+
+  const jsonOut = `${JSON.stringify(laidOut.doc, null, 2)}\n`;
+  const val = validateDiagramJson(jsonOut);
+
+  if (outPath && outPath !== '-') {
+    const written = writeOutputFile(outPath, jsonOut);
+    printJson({
+      ok: true,
+      output: written,
+      direction,
+      summary: val.summary,
+      warnings: val.warnings,
+    });
+    return;
+  }
+
+  process.stdout.write(jsonOut);
+}
+
+function handleImport(positional: string[], flags: Record<string, string | boolean>): void {
+  const inputPath = positional[0];
+  if (!inputPath) {
+    fail(
+      'Usage: infrasketch import <compose.yml|k8s.yaml|-> [--format auto|compose|k8s] [--direction LR|TB] [--title "..."] [-o <output.json|->]'
+    );
+  }
+
+  const formatArg = (getStringFlag(flags, '--format') ?? 'auto').toLowerCase();
+  if (formatArg !== 'auto' && formatArg !== 'compose' && formatArg !== 'k8s') {
+    fail(`Invalid --format "${formatArg}". Expected "auto", "compose", or "k8s".`);
+  }
+
+  const direction = parseDirectionFlag(flags);
+  const title = getStringFlag(flags, '--title');
+  const outPath = getStringFlag(flags, '-o', '--out', '--output');
+
+  let rawYaml: string;
+  try {
+    rawYaml = readInputText(inputPath);
+  } catch (err) {
+    fail(`Cannot read "${inputPath}": ${err instanceof Error ? err.message : String(err)}`);
+  }
+
+  const imported = importIacYaml(rawYaml, {
+    format: formatArg as IacFormat,
+    direction,
+    title,
+  });
+
+  if (!imported.ok) {
+    fail(imported.error);
+  }
+
+  const jsonOut = `${JSON.stringify(imported.doc, null, 2)}\n`;
+  const val = validateDiagramJson(jsonOut);
+
+  if (outPath && outPath !== '-') {
+    const written = writeOutputFile(outPath, jsonOut);
+    printJson({
+      ok: true,
+      detectedFormat: imported.detectedFormat,
+      output: written,
+      direction,
+      summary: val.summary,
+      warnings: [...imported.warnings, ...val.warnings.map((w) => w.message)],
+    });
+    return;
+  }
+
+  process.stdout.write(jsonOut);
+}
+
 function printHelp(): void {
-  console.log(`InfraSketch CLI — Validate, inspect, and render .infrasketch.json diagrams to hand-drawn SVG.
+  console.log(`InfraSketch CLI — Validate, auto-layout, import YAML, inspect, and render .infrasketch.json diagrams.
 
 Usage:
   infrasketch <command> [options]
@@ -472,13 +614,19 @@ Commands:
   templates [--id <template-id>] [-o <output.infrasketch.json>] [--json]
       List built-in starter templates or export one as a JSON document.
 
-  validate <input.json|-> [--strict] [--fix] [-o <output.json>]
+  layout <input.json|-> [-o <output.json|->] [--direction LR|TB] [--preserve-anchors]
+      Run container-aware DAG auto-layout on a full or semantic-only diagram JSON.
+
+  import <compose.yml|k8s.yaml|-> [--format auto|compose|k8s] [--direction LR|TB] [--title "..."] [-o <output.json|->]
+      Convert Docker Compose or multi-document Kubernetes YAML into a laid-out .infrasketch.json.
+
+  validate <input.json|input.svg|-> [--strict] [--fix] [-o <output.json>]
       Validate schema, catalog references, containment, and node/group overlaps.
 
-  render <input.json|-> [-o <output.svg|->] [--bg white|transparent] [--padding 32] [--strict] [--no-fonts] [--fix]
+  render <input.json|-> [-o <output.svg|->] [--bg white|transparent] [--padding 32] [--strict] [--no-fonts] [--no-metadata] [--fix]
       Validate and render an InfraSketch JSON document into a standalone RoughJS SVG file.
 
-  inspect <input.json|-> [--json]
+  inspect <input.json|input.svg|-> [--json]
       Summarize diagram hierarchy, bounds, nodes, containers, and edges.
 `);
 }
@@ -508,6 +656,12 @@ function main(): void {
       break;
     case 'templates':
       handleTemplates(flags);
+      break;
+    case 'layout':
+      handleLayout(positional, flags);
+      break;
+    case 'import':
+      handleImport(positional, flags);
       break;
     case 'validate':
       handleValidate(positional, flags);

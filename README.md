@@ -49,18 +49,22 @@ Rancang topologi multi-cloud (AWS, GCP, Azure, Kubernetes, dan komponen generik)
   - **Azure (8)**: Azure VM, Azure Functions, Azure AKS, Front Door, Blob Storage, Cosmos DB, Azure SQL DB, Service Bus.
   - **Kubernetes (5)**: K8s Ingress, K8s Service, K8s Pod, ConfigMap, Persistent Vol.
   - **Anotasi**: Sticky Note & Teks Bebas multi-baris (`T`).
-- **Template Arsitektur Siap Pakai (6 Template)**:
-  - `3-Tier Web App` (bawaan), `Microservices K8s`, `Serverless Cloud Pipeline`, `Event-Driven Streaming`, `Multi-Region Active-Active`, dan `Kanvas Kosong`.
+- **Template Arsitektur Siap Pakai (5 Template)**:
+  - `3-Tier Web App` (bawaan), `Microservices K8s`, `Serverless Cloud Pipeline`, `Event-Driven Streaming`, dan `Multi-Region Active-Active`.
 - **Editor Produktivitas Ala Figma**:
   - **Multi-select & Marquee**: `Shift+Klik`, drag kotak seleksi di area kosong, dan `Ctrl+A`.
+  - **Smart Alignment Guides + Rata & Distribusi**: Garis bantu sejajar otomatis (*edge/center snap*) saat menggeser elemen, serta tombol **Rata (Kiri/Tengah/Kanan/Atas/Bawah)** & **Samakan Jarak** untuk multi-select di panel properti.
   - **`Ctrl+Drag` / `Alt+Drag` Duplikat**: Seret sambil menahan `Ctrl` (atau `Alt`) untuk menduplikat komponen/container beserta seluruh propertinya langsung ke posisi baru.
+  - **Auto-Layout Satu Klik ("Rapikan")**: Susun ulang tata letak node dan container bersarang secara otomatis agar bebas tumpang-tindih.
   - **Salin/Tempel Lintas Tab & Gaya**: `Ctrl+C/X/V`, `Ctrl+Alt+C/V` (Salin & Tempel Gaya), resize komponen dari 4 sudut, urutan lapisan (`]`/`[`), kunci posisi (`Ctrl+L`), nudge (`Arrow`/`Shift+Arrow`), serta menu klik kanan.
 - **Konektor Cerdas**: Hubungkan node maupun container melalui 4 titik *anchor*, drag ujung panah untuk sambung ulang (*reconnect*), pilihan jalur *lengkung*, *lurus*, dan *siku (orthogonal)*, serta panah *1 arah*, *2 arah*, atau *tanpa panah*.
-- **Export PNG, SVG, Clipboard & JSON**:
+- **Export PNG, SVG, Clipboard & Editable Metadata**:
   - **Export PNG** (*auto-crop*, skala `1x/2x/3x`, latar putih/transparan, salin PNG langsung ke clipboard) & **Export SVG** (vektor dengan font tertanam).
+  - **Sematkan Data Diagram di PNG & SVG**: File `.png` (chunk `iTXt`) dan `.svg` (`<metadata>`) menyimpan JSON diagram di dalamnya sehingga bisa di-*drag & drop* kembali ke kanvas untuk diedit ulang.
   - Opsi **Ekspor hanya elemen terpilih**.
+  - **Import Docker Compose & Kubernetes YAML**: Impor file atau *paste* langsung `docker-compose.yml` maupun manifest Kubernetes multi-dokumen untuk langsung menjadi diagram arsitektur rapi.
   - **Export & Import JSON** (`*.infrasketch.json` v2, kompatibel mundur dengan file v1).
-- **Auto-Save Lokal**: Perubahan tersimpan otomatis di `localStorage` (`infrasketch:document:v1`) dan mendukung Undo/Redo hingga 40 langkah dengan *coalescing* untuk edit teks di panel properti.
+- **Library Multi-Dokumen Lokal**: Kelola banyak diagram secara lokal melalui panel **Diagram Saya** (IndexedDB + migrasi otomatis dari penyimpanan v1) dengan dukungan Undo/Redo hingga 40 langkah.
 
 ---
 
@@ -152,6 +156,12 @@ node skills/infra-sketch/scripts/infrasketch.mjs catalog --json
 
 # Ekspor salah satu template bawaan sebagai starter JSON
 node skills/infra-sketch/scripts/infrasketch.mjs templates --id three-tier -o arch.infrasketch.json
+
+# Konversi docker-compose.yml atau Kubernetes YAML langsung menjadi SVG
+node skills/infra-sketch/scripts/infrasketch.mjs import docker-compose.yml | node skills/infra-sketch/scripts/infrasketch.mjs render - -o compose.svg --strict
+
+# Jalankan auto-layout pada JSON semantik / yang berantakan
+node skills/infra-sketch/scripts/infrasketch.mjs layout arch.infrasketch.json -o arch.infrasketch.json --direction LR
 
 # Validasi skema v2, referensi katalog, containment, & deteksi tumpang-tindih
 node skills/infra-sketch/scripts/infrasketch.mjs validate arch.infrasketch.json --strict

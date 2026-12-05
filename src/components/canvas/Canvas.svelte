@@ -11,6 +11,7 @@
     ViewportUpdater,
   } from '../../types/diagram';
   import { selectionHas, toggleSelectionItem } from '../../utils/diagramOps';
+  import { type AlignmentGuide, computeSmartSnap, type RectBounds } from '../../utils/alignment';
   import { focusOnMount, nonPassiveWheel } from '../../utils/domActions';
   import {
     computeEdgeGeometry,
@@ -89,6 +90,8 @@
     onLoadStarterTemplate: (templateId: string) => void;
     onOpenShortcutHelp: () => void;
     onOpenContextMenu: (menu: ContextMenuState) => void;
+    onImportFile?: (file: File) => void;
+    onAutoLayout?: () => void;
     onContainerRef?: (el: HTMLDivElement | null) => void;
   }
 
@@ -126,6 +129,8 @@
     onLoadStarterTemplate,
     onOpenShortcutHelp,
     onOpenContextMenu,
+    onImportFile,
+    onAutoLayout,
     onContainerRef,
   }: Props = $props();
 
@@ -136,10 +141,12 @@
   let spacePressed = $state(false);
   let copyModifierPressed = $state(false);
   let isDragOver = $state(false);
+  let isFileDragOver = $state(false);
   let confirmClearOpen = $state(false);
   let marqueeBox = $state<{ x: number; y: number; width: number; height: number } | null>(null);
   let draftEdge = $state<DraftEdgeState | null>(null);
   let inlineEdit = $state<InlineEditState | null>(null);
+  let activeGuides = $state<AlignmentGuide[]>([]);
 
   const isEmpty = $derived(
     doc.nodes.length === 0 && doc.groups.length === 0 && doc.texts.length === 0
@@ -162,6 +169,7 @@
         dragState = null;
       }
       marqueeBox = null;
+      activeGuides = [];
       draftEdge = null;
       inlineEdit = null;
       confirmClearOpen = false;
@@ -235,13 +243,13 @@
 
     const origins: OriginItemSnapshot[] = [];
     for (const g of targetDoc.groups) {
-      if (gSet.has(g.id)) origins.push({ kind: 'group', id: g.id, x: g.x, y: g.y });
+      if (gSet.has(g.id)) origins.push({ kind: 'group', id: g.id, x: g.x, y: g.y, width: g.width, height: g.height });
     }
     for (const n of targetDoc.nodes) {
-      if (nSet.has(n.id)) origins.push({ kind: 'node', id: n.id, x: n.x, y: n.y });
+      if (nSet.has(n.id)) origins.push({ kind: 'node', id: n.id, x: n.x, y: n.y, width: n.width, height: n.height });
     }
     for (const t of targetDoc.texts) {
-      if (tSet.has(t.id)) origins.push({ kind: 'text', id: t.id, x: t.x, y: t.y });
+      if (tSet.has(t.id)) origins.push({ kind: 'text', id: t.id, x: t.x, y: t.y, width: t.width, height: t.height });
     }
     return origins;
   }
@@ -665,12 +673,41 @@
 
       const rawDx = world.x - drag.startWorldX;
       const rawDy = world.y - drag.startWorldY;
-      // Snap based on first top-level origin so relative spacing between multi-selected items stays exact
+      // Snap via smart alignment guides first; fall back to grid snap per unmatched axis
       const anchorOrigin = origins[0];
-      const snappedX = snapValue(anchorOrigin.x + rawDx, snapToGrid);
-      const snappedY = snapValue(anchorOrigin.y + rawDy, snapToGrid);
-      const dx = snappedX - anchorOrigin.x;
-      const dy = snappedY - anchorOrigin.y;
+      const movingKeys = new Set(origins.map((o) => `${o.kind}:${o.id}`));
+      let minMoveX = Infinity;
+      let minMoveY = Infinity;
+      let maxMoveX = -Infinity;
+      let maxMoveY = -Infinity;
+      for (const o of origins) {
+        const ox = o.x + rawDx;
+        const oy = o.y + rawDy;
+        minMoveX = Math.min(minMoveX, ox);
+        minMoveY = Math.min(minMoveY, oy);
+        maxMoveX = Math.max(maxMoveX, ox + o.width);
+        maxMoveY = Math.max(maxMoveY, oy + o.height);
+      }
+      const movingBox: RectBounds = {
+        x: minMoveX,
+        y: minMoveY,
+        width: maxMoveX - minMoveX,
+        height: maxMoveY - minMoveY,
+      };
+      const candidates: RectBounds[] = [
+        ...doc.nodes.filter((n) => !movingKeys.has(`node:${n.id}`)),
+        ...doc.groups.filter((g) => !movingKeys.has(`group:${g.id}`)),
+        ...doc.texts.filter((t) => !movingKeys.has(`text:${t.id}`)),
+      ];
+      const smartSnap = computeSmartSnap(movingBox, candidates, 6 / viewport.zoom);
+      activeGuides = smartSnap.guides;
+
+      const dx = smartSnap.matchedX
+        ? Math.round(rawDx + smartSnap.dxAdjust)
+        : snapValue(anchorOrigin.x + rawDx, snapToGrid) - anchorOrigin.x;
+      const dy = smartSnap.matchedY
+        ? Math.round(rawDy + smartSnap.dyAdjust)
+        : snapValue(anchorOrigin.y + rawDy, snapToGrid) - anchorOrigin.y;
 
       const originMap = new Map(origins.map((o) => [`${o.kind}:${o.id}`, o]));
       onTransientDocument((prev) => ({
@@ -759,6 +796,7 @@
     }
 
     marqueeBox = null;
+    activeGuides = [];
 
     if (cancelled) {
       if (drag.beforeSnapshot) onRevertTransient(drag.beforeSnapshot);
@@ -822,20 +860,39 @@
       e.preventDefault();
       e.dataTransfer.dropEffect = 'copy';
       if (!isDragOver) isDragOver = true;
+      isFileDragOver = false;
+      return;
+    }
+    if (onImportFile && e.dataTransfer?.types.includes('Files')) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+      if (!isDragOver) isDragOver = true;
+      isFileDragOver = true;
     }
   }
 
   function handleDragLeave(e: DragEvent) {
-    if (e.currentTarget === e.target) isDragOver = false;
+    if (e.currentTarget === e.target) {
+      isDragOver = false;
+      isFileDragOver = false;
+    }
   }
 
   function handleDrop(e: DragEvent) {
     e.preventDefault();
+    const wasFileDrag = isFileDragOver;
     isDragOver = false;
+    isFileDragOver = false;
     const payload = e.dataTransfer?.getData('application/infrasketch-item');
-    if (!payload) return;
-    const world = clientToWorld(e.clientX, e.clientY);
-    onDropCatalogItem(payload, world.x, world.y);
+    if (payload) {
+      const world = clientToWorld(e.clientX, e.clientY);
+      onDropCatalogItem(payload, world.x, world.y);
+      return;
+    }
+    const droppedFile = e.dataTransfer?.files?.[0];
+    if ((wasFileDrag || droppedFile) && droppedFile && onImportFile) {
+      onImportFile(droppedFile);
+    }
   }
 
   function handleContextMenu(
@@ -936,7 +993,13 @@
   style={`background-image: radial-gradient(circle, #cbd5e1 1.15px, transparent 1.15px); background-size: ${dotSpacing}px ${dotSpacing}px; background-position: ${viewport.panX}px ${viewport.panY}px;`}
 >
   {#if isDragOver}
-    <div class="pointer-events-none absolute inset-3 rounded-2xl border-2 border-dashed border-indigo-400 bg-indigo-50/20 z-30 transition-opacity"></div>
+    <div class="pointer-events-none absolute inset-3 rounded-2xl border-2 border-dashed border-indigo-400 bg-indigo-50/20 z-30 transition-opacity flex items-center justify-center">
+      {#if isFileDragOver}
+        <div class="px-4 py-2 rounded-xl bg-white/95 border border-indigo-200 shadow-sm text-xs font-medium text-indigo-700">
+          Lepas file JSON, PNG, SVG, atau YAML untuk mengimpor diagram
+        </div>
+      {/if}
+    </div>
   {/if}
 
   <CanvasToolbar
@@ -955,6 +1018,7 @@
     onToggleConfirmClear={() => (confirmClearOpen = !confirmClearOpen)}
     onCloseConfirmClear={() => (confirmClearOpen = false)}
     {onClearCanvas}
+    {onAutoLayout}
     {onOpenShortcutHelp}
     onCommitInlineEdit={commitInlineEdit}
   />
@@ -1149,6 +1213,35 @@
           stroke-dasharray={`${5 / viewport.zoom} ${3 / viewport.zoom}`}
           class="pointer-events-none"
         />
+      {/if}
+
+      <!-- Layer 7: Smart Alignment Guides -->
+      {#if activeGuides.length > 0}
+        <g class="pointer-events-none">
+          {#each activeGuides as guide, idx (`${guide.orientation}-${guide.pos}-${idx}`)}
+            {#if guide.orientation === 'vertical'}
+              <line
+                x1={guide.pos}
+                y1={guide.start}
+                x2={guide.pos}
+                y2={guide.end}
+                stroke="#ec4899"
+                stroke-width={1.15 / viewport.zoom}
+                stroke-dasharray={guide.kind === 'center' ? `${4 / viewport.zoom} ${3 / viewport.zoom}` : undefined}
+              />
+            {:else}
+              <line
+                x1={guide.start}
+                y1={guide.pos}
+                x2={guide.end}
+                y2={guide.pos}
+                stroke="#ec4899"
+                stroke-width={1.15 / viewport.zoom}
+                stroke-dasharray={guide.kind === 'center' ? `${4 / viewport.zoom} ${3 / viewport.zoom}` : undefined}
+              />
+            {/if}
+          {/each}
+        </g>
       {/if}
     </g>
   </svg>

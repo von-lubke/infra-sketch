@@ -527,6 +527,223 @@ export function extractCopiedStyle(doc: DiagramDocument, item: SelectionItem): C
   return null;
 }
 
+export type AlignMode = 'left' | 'center-x' | 'right' | 'top' | 'center-y' | 'bottom';
+export type DistributeAxis = 'horizontal' | 'vertical';
+
+interface MovableRectItem {
+  kind: 'node' | 'group' | 'text';
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Returns unlocked top-level movable items in the selection, excluding any element
+ * whose ancestor group is also part of the selection so descendants move rigidly with their parent.
+ */
+export function getTopLevelMovableItems(doc: DiagramDocument, selection: Selection): MovableRectItem[] {
+  const selectedGroupIds = selection.filter((s) => s.kind === 'group').map((s) => s.id);
+  const descendants = getGroupDescendantIds(doc, selectedGroupIds);
+
+  const items: MovableRectItem[] = [];
+  const seen = new Set<string>();
+
+  for (const s of selection) {
+    if (s.kind === 'edge') continue;
+    const key = `${s.kind}:${s.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    if (s.kind === 'group') {
+      const g = doc.groups.find((item) => item.id === s.id);
+      if (!g || g.locked) continue;
+      // Skip if an ancestor group is also selected
+      const isNestedUnderSelectedGroup = Boolean(
+        g.parentId &&
+          (selectedGroupIds.includes(g.parentId) || descendants.groupIds.has(g.parentId))
+      );
+      if (isNestedUnderSelectedGroup) continue;
+      items.push({ kind: 'group', id: g.id, x: g.x, y: g.y, width: g.width, height: g.height });
+    } else if (s.kind === 'node') {
+      const n = doc.nodes.find((item) => item.id === s.id);
+      if (!n || n.locked || descendants.nodeIds.has(n.id)) continue;
+      items.push({ kind: 'node', id: n.id, x: n.x, y: n.y, width: n.width, height: n.height });
+    } else if (s.kind === 'text') {
+      const t = doc.texts.find((item) => item.id === s.id);
+      if (!t || t.locked || descendants.textIds.has(t.id)) continue;
+      items.push({ kind: 'text', id: t.id, x: t.x, y: t.y, width: t.width, height: t.height });
+    }
+  }
+
+  return items;
+}
+
+function applyItemDeltas(
+  doc: DiagramDocument,
+  selection: Selection,
+  deltas: Map<string, { dx: number; dy: number }>
+): DiagramDocument {
+  const groupDelta = new Map<string, { dx: number; dy: number }>();
+  const nodeDelta = new Map<string, { dx: number; dy: number }>();
+  const textDelta = new Map<string, { dx: number; dy: number }>();
+
+  for (const [key, delta] of deltas.entries()) {
+    if (delta.dx === 0 && delta.dy === 0) continue;
+    const [kind, id] = key.split(':') as ['group' | 'node' | 'text', string];
+    if (kind === 'group') {
+      groupDelta.set(id, delta);
+      const desc = getGroupDescendantIds(doc, [id]);
+      for (const gid of desc.groupIds) groupDelta.set(gid, delta);
+      for (const nid of desc.nodeIds) nodeDelta.set(nid, delta);
+      for (const tid of desc.textIds) textDelta.set(tid, delta);
+    } else if (kind === 'node') {
+      nodeDelta.set(id, delta);
+    } else if (kind === 'text') {
+      textDelta.set(id, delta);
+    }
+  }
+
+  if (groupDelta.size === 0 && nodeDelta.size === 0 && textDelta.size === 0) {
+    return doc;
+  }
+
+  const nextDoc: DiagramDocument = {
+    ...doc,
+    groups: doc.groups.map((g) => {
+      const d = groupDelta.get(g.id);
+      return d ? { ...g, x: g.x + d.dx, y: g.y + d.dy } : g;
+    }),
+    nodes: doc.nodes.map((n) => {
+      const d = nodeDelta.get(n.id);
+      return d ? { ...n, x: n.x + d.dx, y: n.y + d.dy } : n;
+    }),
+    texts: doc.texts.map((t) => {
+      const d = textDelta.get(t.id);
+      return d ? { ...t, x: t.x + d.dx, y: t.y + d.dy } : t;
+    }),
+  };
+
+  return reconcileContainment(nextDoc, selection);
+}
+
+export function alignSelection(
+  doc: DiagramDocument,
+  selection: Selection,
+  mode: AlignMode
+): DiagramDocument {
+  const items = getTopLevelMovableItems(doc, selection);
+  if (items.length < 2) return doc;
+
+  const minX = Math.min(...items.map((i) => i.x));
+  const maxX = Math.max(...items.map((i) => i.x + i.width));
+  const minY = Math.min(...items.map((i) => i.y));
+  const maxY = Math.max(...items.map((i) => i.y + i.height));
+  const centerX = (minX + maxX) / 2;
+  const centerY = (minY + maxY) / 2;
+
+  const deltas = new Map<string, { dx: number; dy: number }>();
+  for (const item of items) {
+    let dx = 0;
+    let dy = 0;
+    switch (mode) {
+      case 'left':
+        dx = Math.round(minX - item.x);
+        break;
+      case 'center-x':
+        dx = Math.round(centerX - (item.x + item.width / 2));
+        break;
+      case 'right':
+        dx = Math.round(maxX - (item.x + item.width));
+        break;
+      case 'top':
+        dy = Math.round(minY - item.y);
+        break;
+      case 'center-y':
+        dy = Math.round(centerY - (item.y + item.height / 2));
+        break;
+      case 'bottom':
+        dy = Math.round(maxY - (item.y + item.height));
+        break;
+    }
+    deltas.set(`${item.kind}:${item.id}`, { dx, dy });
+  }
+
+  return applyItemDeltas(doc, selection, deltas);
+}
+
+export function distributeSelection(
+  doc: DiagramDocument,
+  selection: Selection,
+  axis: DistributeAxis
+): DiagramDocument {
+  const items = getTopLevelMovableItems(doc, selection);
+  if (items.length < 3) return doc;
+
+  const sorted = [...items].sort((a, b) =>
+    axis === 'horizontal' ? a.x - b.x || a.y - b.y : a.y - b.y || a.x - b.x
+  );
+
+  const first = sorted[0];
+  const last = sorted[sorted.length - 1];
+  const deltas = new Map<string, { dx: number; dy: number }>();
+
+  if (axis === 'horizontal') {
+    const totalSpan = last.x + last.width - first.x;
+    const sumWidths = sorted.reduce((acc, item) => acc + item.width, 0);
+
+    if (totalSpan >= sumWidths) {
+      const gap = (totalSpan - sumWidths) / (sorted.length - 1);
+      let cursor = first.x + first.width + gap;
+      for (let i = 1; i < sorted.length - 1; i++) {
+        const item = sorted[i];
+        deltas.set(`${item.kind}:${item.id}`, { dx: Math.round(cursor - item.x), dy: 0 });
+        cursor += item.width + gap;
+      }
+    } else {
+      const firstCenter = first.x + first.width / 2;
+      const lastCenter = last.x + last.width / 2;
+      const step = (lastCenter - firstCenter) / (sorted.length - 1);
+      for (let i = 1; i < sorted.length - 1; i++) {
+        const item = sorted[i];
+        const targetCenter = firstCenter + step * i;
+        deltas.set(`${item.kind}:${item.id}`, {
+          dx: Math.round(targetCenter - (item.x + item.width / 2)),
+          dy: 0,
+        });
+      }
+    }
+  } else {
+    const totalSpan = last.y + last.height - first.y;
+    const sumHeights = sorted.reduce((acc, item) => acc + item.height, 0);
+
+    if (totalSpan >= sumHeights) {
+      const gap = (totalSpan - sumHeights) / (sorted.length - 1);
+      let cursor = first.y + first.height + gap;
+      for (let i = 1; i < sorted.length - 1; i++) {
+        const item = sorted[i];
+        deltas.set(`${item.kind}:${item.id}`, { dx: 0, dy: Math.round(cursor - item.y) });
+        cursor += item.height + gap;
+      }
+    } else {
+      const firstCenter = first.y + first.height / 2;
+      const lastCenter = last.y + last.height / 2;
+      const step = (lastCenter - firstCenter) / (sorted.length - 1);
+      for (let i = 1; i < sorted.length - 1; i++) {
+        const item = sorted[i];
+        const targetCenter = firstCenter + step * i;
+        deltas.set(`${item.kind}:${item.id}`, {
+          dx: 0,
+          dy: Math.round(targetCenter - (item.y + item.height / 2)),
+        });
+      }
+    }
+  }
+
+  return applyItemDeltas(doc, selection, deltas);
+}
+
 export function applyCopiedStyle(
   doc: DiagramDocument,
   selection: Selection,

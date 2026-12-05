@@ -1,4 +1,12 @@
 <script lang="ts">
+  import AlignCenterHorizontal from '@lucide/svelte/icons/align-center-horizontal';
+  import AlignCenterVertical from '@lucide/svelte/icons/align-center-vertical';
+  import AlignEndHorizontal from '@lucide/svelte/icons/align-end-horizontal';
+  import AlignEndVertical from '@lucide/svelte/icons/align-end-vertical';
+  import AlignHorizontalSpaceBetween from '@lucide/svelte/icons/align-horizontal-space-between';
+  import AlignStartHorizontal from '@lucide/svelte/icons/align-start-horizontal';
+  import AlignStartVertical from '@lucide/svelte/icons/align-start-vertical';
+  import AlignVerticalSpaceBetween from '@lucide/svelte/icons/align-vertical-space-between';
   import ArrowDownToLine from '@lucide/svelte/icons/arrow-down-to-line';
   import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right';
   import ArrowUpToLine from '@lucide/svelte/icons/arrow-up-to-line';
@@ -10,6 +18,7 @@
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import X from '@lucide/svelte/icons/x';
   import { COLOR_THEME_LIST, ICON_LABELS, ICON_PATHS, PROVIDER_LABELS } from '../data/catalog';
+  import type { AlignMode, DistributeAxis } from '../utils/diagramOps';
   import type {
     ArrowHeadMode,
     ColorTheme,
@@ -30,12 +39,15 @@
     selectedText: InfraText | null;
     hasCopiedStyle: boolean;
     isSelectionLocked: boolean;
+    movableSelectionCount?: number;
     onUpdateNode: (id: string, patch: Partial<InfraNode>, coalesceKey?: string) => void;
     onUpdateGroup: (id: string, patch: Partial<InfraGroup>, coalesceKey?: string) => void;
     onUpdateEdge: (id: string, patch: Partial<InfraEdge>, coalesceKey?: string) => void;
     onUpdateText: (id: string, patch: Partial<InfraText>, coalesceKey?: string) => void;
     onBulkSetColor: (color: ColorTheme) => void;
     onReorder: (direction: 'forward' | 'backward' | 'front' | 'back') => void;
+    onAlign?: (mode: AlignMode) => void;
+    onDistribute?: (axis: DistributeAxis) => void;
     onToggleLock: () => void;
     onCopyStyle: () => void;
     onPasteStyle: () => void;
@@ -52,12 +64,15 @@
     selectedText,
     hasCopiedStyle,
     isSelectionLocked,
+    movableSelectionCount = 0,
     onUpdateNode,
     onUpdateGroup,
     onUpdateEdge,
     onUpdateText,
     onBulkSetColor,
     onReorder,
+    onAlign,
+    onDistribute,
     onToggleLock,
     onCopyStyle,
     onPasteStyle,
@@ -409,6 +424,91 @@
             <ArrowLeftRight class="w-3.5 h-3.5" />
             <span>Balik Arah Koneksi</span>
           </button>
+        </div>
+      {/if}
+
+      <!-- Align & Distribute (Multi-Select) -->
+      {#if isMulti && movableSelectionCount >= 2 && onAlign && onDistribute}
+        <div class="space-y-2 pb-1 border-b border-slate-100">
+          <span class="block text-xs font-medium text-slate-700">Rata & Distribusi</span>
+          <div class="grid grid-cols-6 gap-1">
+            <button
+              type="button"
+              title="Rata Kiri"
+              aria-label="Rata Kiri"
+              onclick={() => onAlign('left')}
+              class="h-8 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer"
+            >
+              <AlignStartVertical class="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              title="Rata Tengah Horizontal"
+              aria-label="Rata Tengah Horizontal"
+              onclick={() => onAlign('center-x')}
+              class="h-8 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer"
+            >
+              <AlignCenterVertical class="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              title="Rata Kanan"
+              aria-label="Rata Kanan"
+              onclick={() => onAlign('right')}
+              class="h-8 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer"
+            >
+              <AlignEndVertical class="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              title="Rata Atas"
+              aria-label="Rata Atas"
+              onclick={() => onAlign('top')}
+              class="h-8 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer"
+            >
+              <AlignStartHorizontal class="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              title="Rata Tengah Vertikal"
+              aria-label="Rata Tengah Vertikal"
+              onclick={() => onAlign('center-y')}
+              class="h-8 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer"
+            >
+              <AlignCenterHorizontal class="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              title="Rata Bawah"
+              aria-label="Rata Bawah"
+              onclick={() => onAlign('bottom')}
+              class="h-8 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 flex items-center justify-center cursor-pointer"
+            >
+              <AlignEndHorizontal class="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              disabled={movableSelectionCount < 3}
+              onclick={() => onDistribute('horizontal')}
+              title="Samakan jarak horizontal (min. 3 elemen)"
+              class="flex items-center justify-center gap-1.5 py-1.5 text-[11px] font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg cursor-pointer"
+            >
+              <AlignHorizontalSpaceBetween class="w-3.5 h-3.5" />
+              <span>Jarak H</span>
+            </button>
+            <button
+              type="button"
+              disabled={movableSelectionCount < 3}
+              onclick={() => onDistribute('vertical')}
+              title="Samakan jarak vertikal (min. 3 elemen)"
+              class="flex items-center justify-center gap-1.5 py-1.5 text-[11px] font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg cursor-pointer"
+            >
+              <AlignVerticalSpaceBetween class="w-3.5 h-3.5" />
+              <span>Jarak V</span>
+            </button>
+          </div>
         </div>
       {/if}
 

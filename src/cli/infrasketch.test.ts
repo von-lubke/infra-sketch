@@ -95,4 +95,69 @@ describe('infrasketch CLI bundle', () => {
     writeFileSync(badPath, JSON.stringify({ version: 2, nodes: [{ id: 'a' }], edges: [] }), 'utf8');
     expect(() => execFileSync('node', [CLI_PATH, 'validate', badPath], { stdio: 'pipe' })).toThrow();
   });
+
+  it('supports layout, import (compose/k8s), piped render, and inspecting rendered SVGs', () => {
+    const dir = makeTempDir();
+
+    // 1. Semantic layout without coordinates
+    const semanticPath = join(dir, 'semantic.json');
+    const laidOutPath = join(dir, 'laidout.json');
+    writeFileSync(
+      semanticPath,
+      JSON.stringify({
+        title: 'CLI Semantic',
+        nodes: [
+          { id: 'c', type: 'client', label: 'Client' },
+          { id: 's', type: 'server', label: 'API' },
+        ],
+        edges: [{ id: 'e1', sourceId: 'c', targetId: 's', label: 'HTTP' }],
+      }),
+      'utf8'
+    );
+    const layoutOut = execFileSync(
+      'node',
+      [CLI_PATH, 'layout', semanticPath, '-o', laidOutPath, '--direction', 'TB'],
+      { encoding: 'utf8' }
+    );
+    const layoutRes = JSON.parse(layoutOut) as { ok: boolean; direction: string; warnings: unknown[] };
+    expect(layoutRes.ok).toBe(true);
+    expect(layoutRes.direction).toBe('TB');
+    expect(layoutRes.warnings).toEqual([]);
+
+    // 2. Import Docker Compose YAML -> pipe JSON to render --strict -> inspect SVG
+    const composePath = join(dir, 'docker-compose.yml');
+    const composeJsonPath = join(dir, 'compose.infrasketch.json');
+    const composeSvgPath = join(dir, 'compose.svg');
+    writeFileSync(
+      composePath,
+      `services:\n  api:\n    image: node:22\n    ports:\n      - "3000:3000"\n    depends_on:\n      - db\n  db:\n    image: postgres:16\n`,
+      'utf8'
+    );
+
+    const importOut = execFileSync(
+      'node',
+      [CLI_PATH, 'import', composePath, '-o', composeJsonPath],
+      { encoding: 'utf8' }
+    );
+    const importRes = JSON.parse(importOut) as { ok: boolean; detectedFormat: string };
+    expect(importRes.ok).toBe(true);
+    expect(importRes.detectedFormat).toBe('compose');
+
+    const renderOut = execFileSync(
+      'node',
+      [CLI_PATH, 'render', composeJsonPath, '-o', composeSvgPath, '--strict', '--no-fonts'],
+      { encoding: 'utf8' }
+    );
+    expect((JSON.parse(renderOut) as { ok: boolean }).ok).toBe(true);
+
+    // Inspect rendered SVG directly via embedded metadata
+    const inspectSvgOut = execFileSync(
+      'node',
+      [CLI_PATH, 'inspect', composeSvgPath, '--json'],
+      { encoding: 'utf8' }
+    );
+    const inspectSvgRes = JSON.parse(inspectSvgOut) as { ok: boolean; nodes: unknown[] };
+    expect(inspectSvgRes.ok).toBe(true);
+    expect(inspectSvgRes.nodes).toHaveLength(3); // client + api + db
+  });
 });

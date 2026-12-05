@@ -1,6 +1,7 @@
 <script lang="ts">
   import Copy from '@lucide/svelte/icons/copy';
   import Download from '@lucide/svelte/icons/download';
+  import FileBraces from '@lucide/svelte/icons/file-braces';
   import X from '@lucide/svelte/icons/x';
   import type { DiagramDocument, ExportOptions, Selection } from '../types/diagram';
   import {
@@ -15,11 +16,12 @@
     open: boolean;
     doc: DiagramDocument;
     selection: Selection;
+    onExportJson?: () => void;
     onClose: () => void;
     onNotify: (text: string, tone?: 'neutral' | 'error') => void;
   }
 
-  let { open, doc, selection, onClose, onNotify }: Props = $props();
+  let { open, doc, selection, onExportJson, onClose, onNotify }: Props = $props();
 
   const EXPORT_FORMATS: Array<ExportOptions['format']> = ['png', 'svg'];
   const EXPORT_BACKGROUNDS: Array<ExportOptions['background']> = ['white', 'transparent'];
@@ -32,6 +34,7 @@
     scale: 2,
     padding: 40,
     selectionOnly: false,
+    embedDocument: true,
   });
   let previewUrl = $state<string | null>(null);
   let dimensions = $state<{ w: number; h: number } | null>(null);
@@ -244,17 +247,34 @@
           </div>
         </div>
 
-        {#if hasSelection}
-          <label class="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
+        <div class="flex flex-col gap-2 pt-1">
+          <label class="inline-flex items-start gap-2 text-xs text-slate-700 cursor-pointer select-none">
             <input
               type="checkbox"
-              checked={options.selectionOnly}
-              onchange={(e) => (options = { ...options, selectionOnly: e.currentTarget.checked })}
-              class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+              checked={options.embedDocument ?? true}
+              onchange={(e) => (options = { ...options, embedDocument: e.currentTarget.checked })}
+              class="mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
             />
-            <span>Ekspor hanya {selection.length} elemen terpilih</span>
+            <span>
+              <span class="font-medium text-slate-800">Sematkan data diagram (bisa diedit ulang)</span>
+              <span class="block text-[11px] text-slate-500">
+                File PNG/SVG dapat di-drop kembali ke kanvas untuk diedit.
+              </span>
+            </span>
           </label>
-        {/if}
+
+          {#if hasSelection}
+            <label class="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={options.selectionOnly}
+                onchange={(e) => (options = { ...options, selectionOnly: e.currentTarget.checked })}
+                class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+              />
+              <span>Ekspor hanya {selection.length} elemen terpilih</span>
+            </label>
+          {/if}
+        </div>
       </div>
 
       <!-- Footer -->
@@ -270,6 +290,19 @@
           >
             Batal
           </button>
+          {#if onExportJson}
+            <button
+              type="button"
+              onclick={() => {
+                onExportJson();
+                onClose();
+              }}
+              class="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors cursor-pointer"
+            >
+              <FileBraces class="w-3.5 h-3.5" />
+              <span>JSON</span>
+            </button>
+          {/if}
           <button
             type="button"
             onclick={handleCopyPng}

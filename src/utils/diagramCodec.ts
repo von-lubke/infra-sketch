@@ -53,6 +53,60 @@ export function escapeXml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
+function unescapeXml(value: string): string {
+  return value
+    .replace(/&#39;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&gt;/g, '>')
+    .replace(/&lt;/g, '<')
+    .replace(/&amp;/g, '&');
+}
+
+function encodeUtf8Base64(text: string): string {
+  if (typeof Buffer !== 'undefined') {
+    return Buffer.from(text, 'utf8').toString('base64');
+  }
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+function decodeUtf8Base64(b64: string): string {
+  if (typeof Buffer !== 'undefined') {
+    return Buffer.from(b64, 'base64').toString('utf8');
+  }
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new TextDecoder('utf-8').decode(bytes);
+}
+
+export function extractDiagramJsonFromSvg(svgText: string): string | null {
+  const match = svgText.match(
+    /<metadata\b([^>]*)\bid=["']infrasketch-document["']([^>]*)>([\s\S]*?)<\/metadata>/i
+  );
+  if (!match) return null;
+
+  const attrs = `${match[1]} ${match[2]}`;
+  const rawBody = match[3].trim();
+  if (!rawBody) return null;
+
+  const isPlain = /data-encoding=["']utf8["']/i.test(attrs);
+  if (isPlain) {
+    return unescapeXml(rawBody);
+  }
+  try {
+    return decodeUtf8Base64(rawBody);
+  } catch {
+    return null;
+  }
+}
+
 export function buildSvgFontFaceCss(sketchFontDataUrl: string | null, monoFontDataUrl: string | null): string {
   const rules: string[] = [];
   if (sketchFontDataUrl) {
@@ -273,7 +327,7 @@ export function getExportElements(doc: DiagramDocument, selection?: Selection, s
 
 export function buildDiagramSvgString(
   doc: DiagramDocument,
-  options: Pick<ExportOptions, 'background' | 'padding' | 'selectionOnly'>,
+  options: Pick<ExportOptions, 'background' | 'padding' | 'selectionOnly' | 'embedDocument'>,
   selection?: Selection,
   embeddedFontCss = ''
 ): { svg: string; width: number; height: number } | null {
@@ -291,6 +345,76 @@ export function buildDiagramSvgString(
   parts.push(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">`
   );
+
+  if (options.embedDocument !== false) {
+    const canonicalDoc: DiagramDocument = {
+      version: 2,
+      title: filteredDoc.title,
+      updatedAt: filteredDoc.updatedAt,
+      groups: filteredDoc.groups.map((g) => ({
+        id: g.id,
+        kind: g.kind,
+        label: g.label,
+        meta: g.meta,
+        x: g.x,
+        y: g.y,
+        width: g.width,
+        height: g.height,
+        colorTheme: g.colorTheme,
+        seed: g.seed,
+        parentId: g.parentId,
+        locked: Boolean(g.locked),
+      })),
+      nodes: filteredDoc.nodes.map((n) => ({
+        id: n.id,
+        type: n.type,
+        provider: n.provider,
+        label: n.label,
+        sublabel: n.sublabel,
+        iconKey: n.iconKey,
+        x: n.x,
+        y: n.y,
+        width: n.width,
+        height: n.height,
+        colorTheme: n.colorTheme,
+        seed: n.seed,
+        parentId: n.parentId,
+        locked: Boolean(n.locked),
+      })),
+      texts: filteredDoc.texts.map((t) => ({
+        id: t.id,
+        text: t.text,
+        variant: t.variant,
+        x: t.x,
+        y: t.y,
+        width: t.width,
+        height: t.height,
+        colorTheme: t.colorTheme,
+        seed: t.seed,
+        parentId: t.parentId,
+        locked: Boolean(t.locked),
+      })),
+      edges: filteredDoc.edges.map((e) => ({
+        id: e.id,
+        sourceId: e.sourceId,
+        sourceKind: e.sourceKind ?? 'node',
+        sourceAnchor: e.sourceAnchor,
+        targetId: e.targetId,
+        targetKind: e.targetKind ?? 'node',
+        targetAnchor: e.targetAnchor,
+        label: e.label,
+        lineStyle: e.lineStyle,
+        routing: e.routing,
+        arrowHead: e.arrowHead,
+        colorTheme: e.colorTheme,
+        seed: e.seed,
+      })),
+    };
+    const encoded = encodeUtf8Base64(JSON.stringify(canonicalDoc));
+    parts.push(
+      `<metadata id="infrasketch-document" data-format="infrasketch-v2" data-encoding="base64">${encoded}</metadata>`
+    );
+  }
 
   if (embeddedFontCss) {
     parts.push(`<defs><style><![CDATA[${embeddedFontCss}]]></style></defs>`);

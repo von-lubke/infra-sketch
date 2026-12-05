@@ -22,17 +22,23 @@ Run with Node.js (v18+):
 # 1. Inspect available containers, 48 cloud components, themes, and icons
 node <skill-dir>/scripts/infrasketch.mjs catalog [--provider all|generic|aws|gcp|azure|k8s] [--json]
 
-# 2. List or export one of the 6 starter templates as a baseline
+# 2. List or export one of the 5 starter templates as a baseline
 node <skill-dir>/scripts/infrasketch.mjs templates [--id <template-id>] [-o starter.infrasketch.json]
 
-# 3. Inspect an existing .infrasketch.json diagram before editing
-node <skill-dir>/scripts/infrasketch.mjs inspect <diagram.infrasketch.json> [--json]
+# 3. Import Docker Compose or Kubernetes YAML directly into a laid-out diagram
+node <skill-dir>/scripts/infrasketch.mjs import <compose.yml|k8s.yaml> [--format auto|compose|k8s] [--direction LR|TB] [--title "..."] [-o diagram.infrasketch.json]
 
-# 4. Validate schema, IDs, catalog references, containment, and overlaps
-node <skill-dir>/scripts/infrasketch.mjs validate <diagram.infrasketch.json> [--strict] [--fix] [-o out.json]
+# 4. Run container-aware DAG auto-layout on a semantic or full JSON diagram
+node <skill-dir>/scripts/infrasketch.mjs layout <diagram.infrasketch.json> [-o diagram.infrasketch.json] [--direction LR|TB] [--preserve-anchors]
 
-# 5. Validate and render directly to standalone RoughJS SVG
-node <skill-dir>/scripts/infrasketch.mjs render <diagram.infrasketch.json> [-o <diagram.svg>] [--bg white|transparent] [--padding 32] [--strict] [--no-fonts] [--fix]
+# 5. Inspect an existing .infrasketch.json or .svg (with embedded metadata) before editing
+node <skill-dir>/scripts/infrasketch.mjs inspect <diagram.infrasketch.json|diagram.svg> [--json]
+
+# 6. Validate schema, IDs, catalog references, containment, and overlaps
+node <skill-dir>/scripts/infrasketch.mjs validate <diagram.infrasketch.json|diagram.svg> [--strict] [--fix] [-o out.json]
+
+# 7. Validate and render directly to standalone RoughJS SVG (embeds editable v2 metadata by default)
+node <skill-dir>/scripts/infrasketch.mjs render <diagram.infrasketch.json> [-o <diagram.svg>] [--bg white|transparent] [--padding 32] [--strict] [--no-fonts] [--no-metadata] [--fix]
 ```
 
 Notes:

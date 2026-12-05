@@ -132,4 +132,3 @@ Default node size: `184 x 76` (minimum: `110 x 60`).
 | `serverless-pipeline` | `Serverless Cloud Pipeline` | API Gateway, Lambda / Cloud Run, Queue, Object Storage & Data Warehouse |
 | `event-driven` | `Event-Driven Streaming` | API Gateway, Kafka / Kinesis Stream, Async Consumers, NoSQL & Notifikasi |
 | `multi-region-ha` | `Multi-Region Active-Active` | Global DNS & Edge WAF, Region A & B VPC with cross-region DB replication |
-| `blank` | `Kanvas Kosong` | Empty v2 starter canvas |

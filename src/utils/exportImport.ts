@@ -3,6 +3,7 @@ import { COLOR_THEMES, ICON_PATHS } from '../data/catalog';
 import type { DiagramDocument, ExportOptions, Selection } from '../types/diagram';
 import {
   buildDiagramSvgString,
+  extractDiagramJsonFromSvg,
   getExportElements,
   parseAndValidateDiagramJson,
   slugifyTitle,
@@ -14,9 +15,17 @@ import {
   getArrowheadPoints,
   resolveEdgeEndpoint,
 } from './geometry';
+import { importIacYaml } from './iacImport';
+import { embedJsonInPng, extractJsonFromPng } from './pngMetadata';
 import { buildRoundedRectPath } from './roughSvg';
 
-export { buildDiagramSvgString, parseAndValidateDiagramJson };
+export {
+  buildDiagramSvgString,
+  embedJsonInPng,
+  extractDiagramJsonFromSvg,
+  extractJsonFromPng,
+  parseAndValidateDiagramJson,
+};
 
 export function exportDiagramToJson(doc: DiagramDocument): void {
   const payload: DiagramDocument = {
@@ -291,12 +300,29 @@ export async function downloadDiagramAsPng(
   if (!rendered) return false;
 
   return new Promise((resolve) => {
-    rendered.canvas.toBlob((blob) => {
+    rendered.canvas.toBlob(async (blob) => {
       if (!blob) {
         resolve(false);
         return;
       }
-      const url = URL.createObjectURL(blob);
+
+      let finalBlob = blob;
+      if (options.embedDocument !== false) {
+        try {
+          const exportDoc: DiagramDocument = {
+            ...getExportElements(doc, selection, options.selectionOnly),
+            version: 2,
+            updatedAt: new Date().toISOString(),
+          };
+          const bytes = new Uint8Array(await blob.arrayBuffer());
+          const patched = embedJsonInPng(bytes, JSON.stringify(exportDoc));
+          finalBlob = new Blob([new Uint8Array(patched)], { type: 'image/png' });
+        } catch {
+          // Fall back to plain PNG if metadata embedding fails
+        }
+      }
+
+      const url = URL.createObjectURL(finalBlob);
       const link = document.createElement('a');
       link.href = url;
       link.download = `${slugifyTitle(doc.title)}.png`;
@@ -307,6 +333,68 @@ export async function downloadDiagramAsPng(
       resolve(true);
     }, 'image/png');
   });
+}
+
+function stripFileExtension(name: string): string {
+  return name.replace(/\.(infrasketch\.json|json|png|svg|ya?ml)$/i, '').trim();
+}
+
+export async function parseImportedFile(
+  file: File
+): Promise<
+  | { ok: true; doc: DiagramDocument; sourceLabel: string; warnings?: string[] }
+  | { ok: false; error: string }
+> {
+  const lower = file.name.toLowerCase();
+  const mime = (file.type || '').toLowerCase();
+
+  if (lower.endsWith('.png') || mime === 'image/png') {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const rawJson = extractJsonFromPng(bytes);
+    if (!rawJson) {
+      return {
+        ok: false,
+        error: 'File PNG ini tidak mengandung data diagram InfraSketch yang dapat diedit.',
+      };
+    }
+    const parsed = parseAndValidateDiagramJson(rawJson);
+    if (!parsed.ok) return parsed;
+    return { ok: true, doc: parsed.doc, sourceLabel: 'PNG' };
+  }
+
+  if (lower.endsWith('.svg') || mime === 'image/svg+xml') {
+    const svgText = await file.text();
+    const rawJson = extractDiagramJsonFromSvg(svgText);
+    if (!rawJson) {
+      return {
+        ok: false,
+        error: 'File SVG ini tidak mengandung metadata diagram InfraSketch.',
+      };
+    }
+    const parsed = parseAndValidateDiagramJson(rawJson);
+    if (!parsed.ok) return parsed;
+    return { ok: true, doc: parsed.doc, sourceLabel: 'SVG' };
+  }
+
+  if (lower.endsWith('.yml') || lower.endsWith('.yaml') || mime.includes('yaml')) {
+    const yamlText = await file.text();
+    const imported = importIacYaml(yamlText, {
+      format: 'auto',
+      title: stripFileExtension(file.name) || undefined,
+    });
+    if (!imported.ok) return imported;
+    return {
+      ok: true,
+      doc: imported.doc,
+      sourceLabel: imported.detectedFormat === 'k8s' ? 'Kubernetes YAML' : 'Docker Compose',
+      warnings: imported.warnings,
+    };
+  }
+
+  const text = await file.text();
+  const parsed = parseAndValidateDiagramJson(text);
+  if (!parsed.ok) return parsed;
+  return { ok: true, doc: parsed.doc, sourceLabel: 'JSON' };
 }
 
 export async function copyDiagramPngToClipboard(

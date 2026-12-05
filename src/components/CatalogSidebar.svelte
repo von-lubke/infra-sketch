@@ -35,12 +35,41 @@
   }: Props = $props();
 
   const PROVIDER_TABS: Array<Provider | 'all'> = ['all', 'generic', 'aws', 'gcp', 'azure', 'k8s'];
+  const GENERIC_COMPONENTS = CATALOG_COMPONENTS.filter((c) => c.provider === 'generic');
+
+  interface RailTooltipState {
+    label: string;
+    sublabel?: string;
+    top: number;
+    left: number;
+  }
 
   let search = $state('');
   let activeProvider = $state<Provider | 'all'>('all');
   let canScrollLeft = $state(false);
   let canScrollRight = $state(false);
   let isDraggingTabs = $state(false);
+  let railTooltip = $state<RailTooltipState | null>(null);
+
+  function showRailTooltip(el: HTMLElement, label: string, sublabel?: string) {
+    const rect = el.getBoundingClientRect();
+    railTooltip = {
+      label,
+      sublabel,
+      top: rect.top + rect.height / 2,
+      left: rect.right + 10,
+    };
+  }
+
+  function hideRailTooltip() {
+    railTooltip = null;
+  }
+
+  $effect(() => {
+    if (!collapsed) {
+      railTooltip = null;
+    }
+  });
 
   let tabsScrollEl: HTMLDivElement | null = $state(null);
   let dragState = {
@@ -228,17 +257,107 @@
 </script>
 
 {#if collapsed}
-  <div class="shrink-0 bg-white border-r border-slate-200 flex flex-col items-center py-3 px-1.5 z-20">
+  <aside
+    aria-label="Pintasan komponen generik dan anotasi"
+    class="w-[52px] shrink-0 bg-white border-r border-slate-200 flex flex-col items-center py-2.5 px-1.5 h-full z-20"
+  >
     <button
       type="button"
       onclick={onToggleCollapse}
+      onmouseenter={(e) => showRailTooltip(e.currentTarget, 'Buka Sidebar Katalog')}
+      onmouseleave={hideRailTooltip}
+      onfocus={(e) => showRailTooltip(e.currentTarget, 'Buka Sidebar Katalog')}
+      onblur={hideRailTooltip}
       title="Buka Sidebar Katalog"
       aria-label="Buka sidebar katalog"
-      class="p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+      class="w-9 h-9 shrink-0 flex items-center justify-center text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
     >
       <PanelLeftOpen class="w-4 h-4" />
     </button>
-  </div>
+
+    <div class="w-6 h-px bg-slate-200 my-2 shrink-0" aria-hidden="true"></div>
+
+    <div
+      onscroll={hideRailTooltip}
+      class="flex-1 w-full overflow-y-auto scrollbar-none flex flex-col items-center gap-1.5 pb-2"
+    >
+      {#each GENERIC_COMPONENTS as comp (comp.id)}
+        {@const theme = COLOR_THEMES[comp.colorTheme]}
+        <button
+          type="button"
+          draggable={true}
+          ondragstart={(e) => {
+            hideRailTooltip();
+            handleDragStartNode(e, comp);
+          }}
+          onclick={() => onQuickAddNode(comp)}
+          onmouseenter={(e) => showRailTooltip(e.currentTarget, comp.label, comp.defaultSublabel)}
+          onmouseleave={hideRailTooltip}
+          onfocus={(e) => showRailTooltip(e.currentTarget, comp.label, comp.defaultSublabel)}
+          onblur={hideRailTooltip}
+          title={`${comp.label} — ${comp.defaultSublabel}`}
+          aria-label={comp.label}
+          class="w-9 h-9 shrink-0 rounded-lg border border-transparent hover:border-slate-200 flex items-center justify-center transition-all cursor-grab active:cursor-grabbing hover:scale-105"
+          style={`background-color: ${theme.iconBg}; color: ${theme.iconColor};`}
+        >
+          <InfraIcon iconKey={comp.iconKey} size={16} />
+        </button>
+      {/each}
+
+      <div class="w-6 h-px bg-slate-200 my-1 shrink-0" aria-hidden="true"></div>
+
+      <button
+        type="button"
+        draggable={true}
+        ondragstart={(e) => {
+          hideRailTooltip();
+          handleDragStartText(e, 'note');
+        }}
+        onclick={() => onQuickAddText('note')}
+        onmouseenter={(e) => showRailTooltip(e.currentTarget, 'Sticky Note', 'Catatan sketsa')}
+        onmouseleave={hideRailTooltip}
+        onfocus={(e) => showRailTooltip(e.currentTarget, 'Sticky Note', 'Catatan sketsa')}
+        onblur={hideRailTooltip}
+        title="Sticky Note"
+        aria-label="Sticky Note"
+        class="w-9 h-9 shrink-0 rounded-lg border border-amber-200/80 bg-amber-100 text-amber-700 hover:border-amber-400 flex items-center justify-center transition-all cursor-grab active:cursor-grabbing hover:scale-105"
+      >
+        <StickyNote class="w-4 h-4" />
+      </button>
+
+      <button
+        type="button"
+        draggable={true}
+        ondragstart={(e) => {
+          hideRailTooltip();
+          handleDragStartText(e, 'text');
+        }}
+        onclick={() => onQuickAddText('text')}
+        onmouseenter={(e) => showRailTooltip(e.currentTarget, 'Teks Bebas', 'Judul / Legenda')}
+        onmouseleave={hideRailTooltip}
+        onfocus={(e) => showRailTooltip(e.currentTarget, 'Teks Bebas', 'Judul / Legenda')}
+        onblur={hideRailTooltip}
+        title="Teks Bebas"
+        aria-label="Teks Bebas"
+        class="w-9 h-9 shrink-0 rounded-lg border border-slate-200 bg-slate-100 text-slate-700 hover:border-indigo-400 hover:text-slate-900 font-bold text-xs flex items-center justify-center transition-all cursor-grab active:cursor-grabbing hover:scale-105"
+      >
+        T
+      </button>
+    </div>
+  </aside>
+
+  {#if railTooltip}
+    <div
+      role="tooltip"
+      style={`top: ${railTooltip.top}px; left: ${railTooltip.left}px;`}
+      class="fixed -translate-y-1/2 z-50 pointer-events-none px-2.5 py-1.5 rounded-lg bg-slate-900 text-white shadow-lg border border-slate-800 whitespace-nowrap"
+    >
+      <div class="text-xs font-medium leading-tight">{railTooltip.label}</div>
+      {#if railTooltip.sublabel}
+        <div class="text-[10px] text-slate-300 leading-tight mt-0.5">{railTooltip.sublabel}</div>
+      {/if}
+    </div>
+  {/if}
 {:else}
   <aside class="w-[264px] shrink-0 bg-white border-r border-slate-200 flex flex-col h-full z-20">
     <!-- Header + Search + Provider Filter -->
