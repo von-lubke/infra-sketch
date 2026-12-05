@@ -23,6 +23,7 @@ import type {
   InfraNode,
   InfraText,
   Selection,
+  SelectionKind,
   ToolMode,
   Viewport,
   ViewportUpdater,
@@ -114,6 +115,7 @@ export class EditorStore {
   yamlImportModalOpen = $state(false);
   activeDiagramId = $state<string>('doc-default');
   libraryRecords = $state.raw<DiagramRecord[]>([]);
+  inlineEditRequest = $state<{ kind: SelectionKind; id: string; nonce: number } | null>(null);
   contextMenu = $state<ContextMenuState | null>(null);
   copiedStyle = $state<CopiedStyle | null>(null);
   clipboardFallback = $state.raw<ClipboardEnvelope | null>(loadInitialClipboard());
@@ -172,6 +174,21 @@ export class EditorStore {
   );
 
   movableSelectionCount = $derived(getTopLevelMovableItems(this.doc, this.selection).length);
+
+  editSelectedLabel = $derived.by(() => {
+    if (this.selection.length !== 1) return '';
+    const kind = this.selection[0].kind;
+    if (kind === 'node') return 'Ubah Nama Komponen';
+    if (kind === 'group') return 'Ubah Nama Container';
+    if (kind === 'text') return 'Edit Isi Teks';
+    return 'Edit Label Garis';
+  });
+
+  requestInlineEdit = () => {
+    if (this.selection.length !== 1) return;
+    const item = this.selection[0];
+    this.inlineEditRequest = { kind: item.kind, id: item.id, nonce: Date.now() + Math.random() };
+  };
 
   setCanvasContainer = (el: HTMLDivElement | null) => {
     this.canvasContainerEl = el;
@@ -973,6 +990,12 @@ export class EditorStore {
         e.preventDefault();
         this.deleteSelected();
       }
+      return;
+    }
+
+    if (e.key === 'F2' && this.selection.length === 1 && !meta && !e.altKey) {
+      e.preventDefault();
+      this.requestInlineEdit();
       return;
     }
 

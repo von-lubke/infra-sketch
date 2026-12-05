@@ -36,6 +36,7 @@
 
   const PROVIDER_TABS: Array<Provider | 'all'> = ['all', 'generic', 'aws', 'gcp', 'azure', 'k8s'];
   const GENERIC_COMPONENTS = CATALOG_COMPONENTS.filter((c) => c.provider === 'generic');
+  const appVersion = __APP_VERSION__;
 
   interface RailTooltipState {
     label: string;
@@ -599,9 +600,16 @@
       </section>
     </div>
 
-    <!-- Subtle Usage Tip -->
-    <div class="px-4 py-3 border-t border-slate-200 bg-slate-50/70 text-[11px] text-slate-500 leading-relaxed">
-      Seret item ke kanvas atau klik langsung. Tahan Ctrl+Drag di kanvas untuk duplikat.
-    </div>
+    <footer
+      aria-label="Informasi versi aplikasi"
+      class="shrink-0 px-4 py-1 border-t border-slate-200/70 flex items-center justify-between gap-2"
+    >
+      <span class="text-[10px] font-medium text-slate-500 leading-4 truncate">
+        InfraSketch
+      </span>
+      <span class="text-[10px] font-mono text-slate-400 leading-4 tabular-nums shrink-0">
+        v{appVersion}
+      </span>
+    </footer>
   </aside>
 {/if}

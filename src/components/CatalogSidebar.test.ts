@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 import { act, render } from '@testing-library/svelte';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import CatalogSidebar from './CatalogSidebar.svelte';
+
+const pkg = JSON.parse(
+  readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf8')
+) as { version: string };
 
 // jsdom does not implement PointerEvent; polyfill from MouseEvent for pointer drag tests
 class MockPointerEvent extends MouseEvent {
@@ -191,5 +197,15 @@ describe('CatalogSidebar', () => {
     expect(onQuickAddNode).toHaveBeenCalledTimes(1);
     expect(onQuickAddText).toHaveBeenNthCalledWith(1, 'note');
     expect(onQuickAddText).toHaveBeenNthCalledWith(2, 'text');
+  });
+
+  it('renders thin bottom footer with brand and package version without logo when expanded', () => {
+    const { container } = renderSidebar(false);
+
+    const footer = container.querySelector('footer[aria-label="Informasi versi aplikasi"]');
+    expect(footer).not.toBeNull();
+    expect(footer?.querySelector('img')).toBeNull();
+    expect(footer?.textContent).toContain('InfraSketch');
+    expect(footer?.textContent).toContain(`v${pkg.version}`);
   });
 });

@@ -1,7 +1,6 @@
 <script lang="ts">
   import CircleQuestionMark from '@lucide/svelte/icons/circle-question-mark';
   import Hand from '@lucide/svelte/icons/hand';
-  import LayoutGrid from '@lucide/svelte/icons/layout-grid';
   import MousePointer2 from '@lucide/svelte/icons/mouse-pointer-2';
   import MoveUpRight from '@lucide/svelte/icons/move-up-right';
   import Redo2 from '@lucide/svelte/icons/redo-2';
@@ -27,7 +26,6 @@
     onToggleConfirmClear: () => void;
     onCloseConfirmClear: () => void;
     onClearCanvas: () => void;
-    onAutoLayout?: () => void;
     onOpenShortcutHelp: () => void;
     onCommitInlineEdit: () => void;
   }
@@ -48,7 +46,6 @@
     onToggleConfirmClear,
     onCloseConfirmClear,
     onClearCanvas,
-    onAutoLayout,
     onOpenShortcutHelp,
     onCommitInlineEdit,
   }: Props = $props();
@@ -231,19 +228,6 @@
     </button>
 
     <div class="w-px h-5 bg-slate-200 mx-1" aria-hidden="true"></div>
-
-    {#if onAutoLayout}
-      <button
-        type="button"
-        onclick={onAutoLayout}
-        disabled={isEmpty}
-        title="Rapikan tata letak diagram otomatis"
-        class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 hover:text-indigo-700 hover:bg-indigo-50 disabled:text-slate-300 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors whitespace-nowrap cursor-pointer"
-      >
-        <LayoutGrid class="w-3.5 h-3.5" />
-        <span>Rapikan</span>
-      </button>
-    {/if}
 
     <button
       type="button"

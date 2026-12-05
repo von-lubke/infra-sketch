@@ -55,8 +55,7 @@ Rancang topologi multi-cloud (AWS, GCP, Azure, Kubernetes, dan komponen generik)
   - **Multi-select & Marquee**: `Shift+Klik`, drag kotak seleksi di area kosong, dan `Ctrl+A`.
   - **Smart Alignment Guides + Rata & Distribusi**: Garis bantu sejajar otomatis (*edge/center snap*) saat menggeser elemen, serta tombol **Rata (Kiri/Tengah/Kanan/Atas/Bawah)** & **Samakan Jarak** untuk multi-select di panel properti.
   - **`Ctrl+Drag` / `Alt+Drag` Duplikat**: Seret sambil menahan `Ctrl` (atau `Alt`) untuk menduplikat komponen/container beserta seluruh propertinya langsung ke posisi baru.
-  - **Auto-Layout Satu Klik ("Rapikan")**: Susun ulang tata letak node dan container bersarang secara otomatis agar bebas tumpang-tindih.
-  - **Salin/Tempel Lintas Tab & Gaya**: `Ctrl+C/X/V`, `Ctrl+Alt+C/V` (Salin & Tempel Gaya), resize komponen dari 4 sudut, urutan lapisan (`]`/`[`), kunci posisi (`Ctrl+L`), nudge (`Arrow`/`Shift+Arrow`), serta menu klik kanan.
+  - **Salin/Tempel Lintas Tab & Gaya**: `Ctrl+C/X/V`, `Ctrl+Alt+C/V` (Salin & Tempel Gaya), resize komponen dari 4 sudut, urutan lapisan (`]`/`[`), kunci posisi (`Ctrl+L`), nudge (`Arrow`/`Shift+Arrow`), serta menu klik kanan (`F2` / double-click untuk edit teks).
 - **Konektor Cerdas**: Hubungkan node maupun container melalui 4 titik *anchor*, drag ujung panah untuk sambung ulang (*reconnect*), pilihan jalur *lengkung*, *lurus*, dan *siku (orthogonal)*, serta panah *1 arah*, *2 arah*, atau *tanpa panah*.
 - **Export PNG, SVG, Clipboard & Editable Metadata**:
   - **Export PNG** (*auto-crop*, skala `1x/2x/3x`, latar putih/transparan, salin PNG langsung ke clipboard) & **Export SVG** (vektor dengan font tertanam).

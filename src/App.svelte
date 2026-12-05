@@ -124,8 +124,8 @@
       onLoadStarterTemplate={editor.loadStarterTemplateById}
       onOpenShortcutHelp={() => (editor.shortcutHelpOpen = true)}
       onOpenContextMenu={(menu) => (editor.contextMenu = menu)}
+      inlineEditRequest={editor.inlineEditRequest}
       onImportFile={editor.importFile}
-      onAutoLayout={() => editor.autoLayout('LR')}
       onContainerRef={editor.setCanvasContainer}
     />
 
@@ -189,10 +189,17 @@
   <ContextMenu
     menu={editor.contextMenu}
     hasSelection={editor.selection.length > 0}
+    canEditSelected={editor.selection.length === 1}
+    editSelectedLabel={editor.editSelectedLabel}
     hasClipboard={Boolean(editor.clipboardFallback)}
     hasCopiedStyle={Boolean(editor.copiedStyle)}
     isLocked={editor.isSelectionLocked}
     onClose={() => (editor.contextMenu = null)}
+    onEditSelected={editor.requestInlineEdit}
+    onAddTextAt={(wx, wy) => {
+      const id = editor.addTextAt(wx, wy, 'note');
+      editor.inlineEditRequest = { kind: 'text', id, nonce: Date.now() + Math.random() };
+    }}
     onCopy={editor.copy}
     onCut={editor.cut}
     onPasteAt={(wx, wy) => void editor.paste({ x: wx, y: wy })}

@@ -6,17 +6,23 @@
   import Lock from '@lucide/svelte/icons/lock';
   import Maximize2 from '@lucide/svelte/icons/maximize-2';
   import Paintbrush from '@lucide/svelte/icons/paintbrush';
+  import Pencil from '@lucide/svelte/icons/pencil';
   import Scissors from '@lucide/svelte/icons/scissors';
+  import StickyNote from '@lucide/svelte/icons/sticky-note';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import type { ContextMenuState } from '../types/diagram';
 
   interface Props {
     menu: ContextMenuState | null;
     hasSelection: boolean;
+    canEditSelected?: boolean;
+    editSelectedLabel?: string;
     hasClipboard: boolean;
     hasCopiedStyle: boolean;
     isLocked: boolean;
     onClose: () => void;
+    onEditSelected?: () => void;
+    onAddTextAt?: (worldX: number, worldY: number) => void;
     onCopy: () => void;
     onCut: () => void;
     onPasteAt: (worldX: number, worldY: number) => void;
@@ -34,10 +40,14 @@
   let {
     menu,
     hasSelection,
+    canEditSelected = false,
+    editSelectedLabel = 'Edit Teks / Nama',
     hasClipboard,
     hasCopiedStyle,
     isLocked,
     onClose,
+    onEditSelected,
+    onAddTextAt,
     onCopy,
     onCut,
     onPasteAt,
@@ -74,8 +84,8 @@
 
   const pos = $derived.by(() => {
     if (!menu) return { left: 8, top: 8 };
-    const left = Math.min(menu.clientX, window.innerWidth - 230);
-    const top = Math.min(menu.clientY, window.innerHeight - (hasSelection ? 350 : 160));
+    const left = Math.min(menu.clientX, window.innerWidth - 240);
+    const top = Math.min(menu.clientY, window.innerHeight - (hasSelection ? 390 : 200));
     return { left: Math.max(8, left), top: Math.max(8, top) };
   });
 
@@ -90,6 +100,25 @@
     class="fixed z-50 w-56 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5"
   >
     {#if hasSelection}
+      {#if canEditSelected && onEditSelected}
+        <button
+          type="button"
+          onclick={() => {
+            onEditSelected();
+            onClose();
+          }}
+          class={itemClass}
+        >
+          <span class="flex items-center gap-2">
+            <Pencil class="w-3.5 h-3.5 text-indigo-600" />
+            {editSelectedLabel}
+          </span>
+          <kbd class="text-[10px] font-mono text-slate-400">F2</kbd>
+        </button>
+
+        <div class="my-1 border-t border-slate-100"></div>
+      {/if}
+
       <button
         type="button"
         onclick={() => {
@@ -227,6 +256,22 @@
         <kbd class="text-[10px] font-mono text-rose-400">Del</kbd>
       </button>
     {:else}
+      {#if onAddTextAt}
+        <button
+          type="button"
+          onclick={() => {
+            onAddTextAt(menu.worldX, menu.worldY);
+            onClose();
+          }}
+          class={itemClass}
+        >
+          <span class="flex items-center gap-2">
+            <StickyNote class="w-3.5 h-3.5 text-amber-600" />
+            Tambah Catatan di Sini
+          </span>
+          <kbd class="text-[10px] font-mono text-slate-400">T</kbd>
+        </button>
+      {/if}
       <button
         type="button"
         disabled={!hasClipboard}

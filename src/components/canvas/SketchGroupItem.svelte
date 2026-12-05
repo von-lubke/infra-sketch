@@ -74,7 +74,15 @@
     oncontextmenu={(e) => onContextMenu(e, 'group', group.id)}
     class={group.locked ? 'cursor-default' : 'cursor-move'}
   >
-    <rect x={0} y={0} width={group.width} height={group.height} rx={14} fill="transparent" />
+    <rect
+      x={0}
+      y={0}
+      width={group.width}
+      height={group.height}
+      rx={14}
+      fill="transparent"
+      pointer-events="all"
+    />
 
     {#each paths as p, i (i)}
       <path

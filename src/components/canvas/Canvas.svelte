@@ -6,6 +6,7 @@
     EndpointKind,
     InfraEdge,
     Selection,
+    SelectionKind,
     ToolMode,
     Viewport,
     ViewportUpdater,
@@ -90,8 +91,8 @@
     onLoadStarterTemplate: (templateId: string) => void;
     onOpenShortcutHelp: () => void;
     onOpenContextMenu: (menu: ContextMenuState) => void;
+    inlineEditRequest?: { kind: SelectionKind; id: string; nonce: number } | null;
     onImportFile?: (file: File) => void;
-    onAutoLayout?: () => void;
     onContainerRef?: (el: HTMLDivElement | null) => void;
   }
 
@@ -129,8 +130,8 @@
     onLoadStarterTemplate,
     onOpenShortcutHelp,
     onOpenContextMenu,
+    inlineEditRequest = null,
     onImportFile,
-    onAutoLayout,
     onContainerRef,
   }: Props = $props();
 
@@ -300,6 +301,69 @@
     inlineEdit = null;
   }
 
+  function startInlineEditForItem(kind: SelectionKind, id: string) {
+    if (inlineEdit) commitInlineEdit();
+    if (kind === 'node') {
+      const n = doc.nodes.find((item) => item.id === id);
+      if (!n) return;
+      inlineEdit = {
+        kind: 'node',
+        id: n.id,
+        value: n.label,
+        worldX: n.x + 54,
+        worldY: n.y + n.height / 2 - 14,
+        width: n.width - 62,
+      };
+    } else if (kind === 'group') {
+      const g = doc.groups.find((item) => item.id === id);
+      if (!g) return;
+      inlineEdit = {
+        kind: 'group',
+        id: g.id,
+        value: g.label,
+        worldX: g.x + 10,
+        worldY: g.y - 30,
+        width: 220,
+      };
+    } else if (kind === 'text') {
+      const t = doc.texts.find((item) => item.id === id);
+      if (!t) return;
+      inlineEdit = {
+        kind: 'text',
+        id: t.id,
+        value: t.text,
+        worldX: t.x + 6,
+        worldY: t.y + 6,
+        width: t.width - 12,
+        height: t.height - 12,
+        multiline: true,
+      };
+    } else if (kind === 'edge') {
+      const ed = doc.edges.find((item) => item.id === id);
+      if (!ed) return;
+      const src = resolveEdgeEndpoint(doc, ed.sourceId, ed.sourceKind);
+      const tgt = resolveEdgeEndpoint(doc, ed.targetId, ed.targetKind);
+      if (!src || !tgt) return;
+      const geom = computeEdgeGeometry(ed, src, tgt);
+      inlineEdit = {
+        kind: 'edge',
+        id: ed.id,
+        value: ed.label,
+        worldX: geom.midpoint.x - 70,
+        worldY: geom.midpoint.y - 14,
+        width: 140,
+      };
+    }
+  }
+
+  let lastInlineEditNonce = 0;
+  $effect(() => {
+    const req = inlineEditRequest;
+    if (!req || req.nonce === lastInlineEditNonce) return;
+    lastInlineEditNonce = req.nonce;
+    startInlineEditForItem(req.kind, req.id);
+  });
+
   function beginCapture(el: Element, pointerId: number) {
     try {
       el.setPointerCapture(pointerId);
@@ -455,7 +519,6 @@
       beforeSnapshot: doc,
       hasMoved: false,
     };
-    beginCapture(captureTarget, e.pointerId);
   }
 
   function handlePortPointerDown(
@@ -651,9 +714,12 @@
     }
 
     if (drag.kind === 'move') {
-      const distPx = Math.hypot(e.clientX - drag.startClientX, e.clientY - drag.startClientY);
-      if (distPx <= 3 && !drag.hasMoved) return;
-      drag.hasMoved = true;
+      if (!drag.hasMoved) {
+        const distPx = Math.hypot(e.clientX - drag.startClientX, e.clientY - drag.startClientY);
+        if (distPx <= 3) return;
+        drag.hasMoved = true;
+        beginCapture(drag.captureTarget, drag.pointerId);
+      }
 
       let origins = drag.moveOrigins;
       if (drag.duplicateOnDrag && !drag.hasCloned && drag.beforeSnapshot && drag.pendingSelection) {
@@ -976,6 +1042,7 @@
   onkeydown={handleWindowKeyDown}
   onkeyup={handleWindowKeyUp}
   onblur={handleWindowBlur}
+  onpointerup={() => finishDrag(false)}
 />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -1018,7 +1085,6 @@
     onToggleConfirmClear={() => (confirmClearOpen = !confirmClearOpen)}
     onCloseConfirmClear={() => (confirmClearOpen = false)}
     {onClearCanvas}
-    {onAutoLayout}
     {onOpenShortcutHelp}
     onCommitInlineEdit={commitInlineEdit}
   />
@@ -1058,14 +1124,7 @@
             onPointerDown={(e, g) => startMovableItemPointerDown(e, 'group', g)}
             onDoubleClick={(e, g) => {
               e.stopPropagation();
-              inlineEdit = {
-                kind: 'group',
-                id: g.id,
-                value: g.label,
-                worldX: g.x + 10,
-                worldY: g.y - 30,
-                width: 220,
-              };
+              startInlineEditForItem('group', g.id);
             }}
             onContextMenu={handleContextMenu}
             onResizeStart={(e, g, corner) => handleResizeStart(e, 'group', g, corner)}
@@ -1091,16 +1150,9 @@
               {isSelected}
               showReconnectHandles={showReconnect}
               onSelect={handleEdgePointerDown}
-              onDoubleClick={(e, ed, midpoint) => {
+              onDoubleClick={(e, ed) => {
                 e.stopPropagation();
-                inlineEdit = {
-                  kind: 'edge',
-                  id: ed.id,
-                  value: ed.label,
-                  worldX: midpoint.x - 70,
-                  worldY: midpoint.y - 14,
-                  width: 140,
-                };
+                startInlineEditForItem('edge', ed.id);
               }}
               onContextMenu={handleContextMenu}
               onReconnectStart={handleReconnectStart}
@@ -1131,14 +1183,7 @@
             onPointerDown={(e, n) => startMovableItemPointerDown(e, 'node', n)}
             onDoubleClick={(e, n) => {
               e.stopPropagation();
-              inlineEdit = {
-                kind: 'node',
-                id: n.id,
-                value: n.label,
-                worldX: n.x + 54,
-                worldY: n.y + n.height / 2 - 14,
-                width: n.width - 62,
-              };
+              startInlineEditForItem('node', n.id);
             }}
             onContextMenu={handleContextMenu}
             onResizeStart={(e, n, corner) => handleResizeStart(e, 'node', n, corner)}
@@ -1161,16 +1206,7 @@
             onPointerDown={(e, t) => startMovableItemPointerDown(e, 'text', t)}
             onDoubleClick={(e, t) => {
               e.stopPropagation();
-              inlineEdit = {
-                kind: 'text',
-                id: t.id,
-                value: t.text,
-                worldX: t.x + 6,
-                worldY: t.y + 6,
-                width: t.width - 12,
-                height: t.height - 12,
-                multiline: true,
-              };
+              startInlineEditForItem('text', t.id);
             }}
             onContextMenu={handleContextMenu}
             onResizeStart={(e, t, corner) => handleResizeStart(e, 'text', t, corner)}
@@ -1248,35 +1284,43 @@
 
   <!-- Inline Label / Text Editor Overlay -->
   {#if inlineEdit}
-    {#if inlineEdit.multiline}
-      <textarea
-        use:focusOnMount
-        bind:value={inlineEdit.value}
-        onblur={commitInlineEdit}
-        onkeydown={(e) => {
-          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-            e.preventDefault();
-            commitInlineEdit();
-          }
-          if (e.key === 'Escape') inlineEdit = null;
-        }}
-        style={`left: ${inlineEdit.worldX * viewport.zoom + viewport.panX}px; top: ${inlineEdit.worldY * viewport.zoom + viewport.panY}px; width: ${Math.max(140, inlineEdit.width * viewport.zoom)}px; height: ${Math.max(54, (inlineEdit.height ?? 60) * viewport.zoom)}px; font-family: var(--font-sketch);`}
-        class="absolute z-40 px-2 py-1.5 text-sm bg-white text-slate-900 border-2 border-indigo-500 rounded-md shadow-md outline-none resize-none"
-      ></textarea>
-    {:else}
-      <input
-        type="text"
-        use:focusOnMount
-        bind:value={inlineEdit.value}
-        onblur={commitInlineEdit}
-        onkeydown={(e) => {
-          if (e.key === 'Enter') commitInlineEdit();
-          if (e.key === 'Escape') inlineEdit = null;
-        }}
-        style={`left: ${inlineEdit.worldX * viewport.zoom + viewport.panX}px; top: ${inlineEdit.worldY * viewport.zoom + viewport.panY}px; width: ${Math.max(120, inlineEdit.width * viewport.zoom)}px; font-family: var(--font-sketch);`}
-        class="absolute z-40 px-2 py-1 text-sm bg-white text-slate-900 border-2 border-indigo-500 rounded-md shadow-md outline-none"
-      />
-    {/if}
+    {#key `${inlineEdit.kind}:${inlineEdit.id}`}
+      {#if inlineEdit.multiline}
+        <textarea
+          use:focusOnMount
+          value={inlineEdit.value}
+          oninput={(e) => {
+            if (inlineEdit) inlineEdit.value = e.currentTarget.value;
+          }}
+          onblur={commitInlineEdit}
+          onkeydown={(e) => {
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+              e.preventDefault();
+              commitInlineEdit();
+            }
+            if (e.key === 'Escape') inlineEdit = null;
+          }}
+          style={`left: ${Math.max(8, inlineEdit.worldX * viewport.zoom + viewport.panX)}px; top: ${Math.max(8, inlineEdit.worldY * viewport.zoom + viewport.panY)}px; width: ${Math.max(140, inlineEdit.width * viewport.zoom)}px; height: ${Math.max(54, (inlineEdit.height ?? 60) * viewport.zoom)}px; font-family: var(--font-sketch);`}
+          class="absolute z-40 px-2 py-1.5 text-sm bg-white text-slate-900 border-2 border-indigo-500 rounded-md shadow-md outline-none resize-none"
+        ></textarea>
+      {:else}
+        <input
+          type="text"
+          use:focusOnMount
+          value={inlineEdit.value}
+          oninput={(e) => {
+            if (inlineEdit) inlineEdit.value = e.currentTarget.value;
+          }}
+          onblur={commitInlineEdit}
+          onkeydown={(e) => {
+            if (e.key === 'Enter') commitInlineEdit();
+            if (e.key === 'Escape') inlineEdit = null;
+          }}
+          style={`left: ${Math.max(8, inlineEdit.worldX * viewport.zoom + viewport.panX)}px; top: ${Math.max(8, inlineEdit.worldY * viewport.zoom + viewport.panY)}px; width: ${Math.max(120, inlineEdit.width * viewport.zoom)}px; font-family: var(--font-sketch);`}
+          class="absolute z-40 px-2 py-1 text-sm bg-white text-slate-900 border-2 border-indigo-500 rounded-md shadow-md outline-none"
+        />
+      {/if}
+    {/key}
   {/if}
 
   <!-- Clean Empty Canvas State -->

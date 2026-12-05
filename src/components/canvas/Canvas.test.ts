@@ -215,3 +215,160 @@ describe('Canvas reset confirmation popover', () => {
     expect(dialog.style.left).toBe('0px');
   });
 });
+
+describe('Canvas inline editing & double-click', () => {
+  it('opens inline edit on double-click for nodes, groups, plain texts, and edges without pointer-capture interference', async () => {
+    const doc: DiagramDocument = {
+      version: 2,
+      title: 'Inline Edit Test',
+      updatedAt: '2026-12-05T00:00:00.000Z',
+      groups: [
+        {
+          id: 'grp-1',
+          kind: 'vpc',
+          label: 'Main VPC',
+          meta: '10.0.0.0/16',
+          x: 40,
+          y: 40,
+          width: 400,
+          height: 260,
+          colorTheme: 'indigo',
+          seed: 1,
+        },
+      ],
+      nodes: [
+        {
+          id: 'node-1',
+          type: 'server',
+          provider: 'generic',
+          label: 'API Server',
+          sublabel: 'Node.js',
+          iconKey: 'server',
+          x: 60,
+          y: 80,
+          width: 184,
+          height: 76,
+          colorTheme: 'sky',
+          seed: 2,
+          parentId: 'grp-1',
+        },
+        {
+          id: 'node-2',
+          type: 'database',
+          provider: 'generic',
+          label: 'Postgres DB',
+          sublabel: 'v16',
+          iconKey: 'database',
+          x: 280,
+          y: 80,
+          width: 184,
+          height: 76,
+          colorTheme: 'emerald',
+          seed: 3,
+        },
+      ],
+      texts: [
+        {
+          id: 'txt-plain',
+          text: 'Teks Polos Awal',
+          variant: 'text',
+          x: 60,
+          y: 200,
+          width: 180,
+          height: 72,
+          colorTheme: 'slate',
+          seed: 4,
+        },
+      ],
+      edges: [
+        {
+          id: 'edge-1',
+          sourceId: 'node-1',
+          sourceKind: 'node',
+          sourceAnchor: 'right',
+          targetId: 'node-2',
+          targetKind: 'node',
+          targetAnchor: 'left',
+          label: 'SQL',
+          lineStyle: 'solid',
+          routing: 'straight',
+          arrowHead: 'end',
+          colorTheme: 'slate',
+          seed: 5,
+        },
+      ],
+    };
+
+    const props = makeCanvasProps(doc);
+    const { container, rerender } = render(Canvas, { props });
+
+    const canvasRoot = container.firstElementChild as HTMLElement;
+    const captureSpy = vi.fn();
+    canvasRoot.setPointerCapture = captureSpy;
+
+    // 1. Clicking node without moving must NOT eagerly call setPointerCapture
+    const nodeText = Array.from(container.querySelectorAll('text')).find((t) =>
+      t.textContent?.includes('API Server')
+    );
+    const nodeHitGroup = nodeText?.closest('g[class]') as SVGGElement | null;
+    expect(nodeHitGroup).not.toBeNull();
+
+    await act(() => {
+      nodeHitGroup?.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }));
+    });
+    expect(captureSpy).not.toHaveBeenCalled();
+
+    // Double-click node opens inline input and commits on Enter
+    await act(() => {
+      nodeHitGroup?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
+    const nodeInput = container.querySelector('input[type="text"]') as HTMLInputElement | null;
+    expect(nodeInput).not.toBeNull();
+    expect(nodeInput?.value).toBe('API Server');
+    await act(() => {
+      nodeInput!.value = 'Order API';
+      nodeInput!.dispatchEvent(new Event('input', { bubbles: true }));
+      nodeInput!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    expect(props.onUpdateNodeLabel).toHaveBeenCalledWith('node-1', 'Order API');
+
+    // 2. Double-click plain text opens multiline textarea and commits on blur
+    const plainTextEl = Array.from(container.querySelectorAll('text')).find((t) =>
+      t.textContent?.includes('Teks Polos Awal')
+    );
+    const plainTextGroup = plainTextEl?.closest('g[class]') as SVGGElement | null;
+    await act(() => {
+      plainTextGroup?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
+    const textarea = container.querySelector('textarea') as HTMLTextAreaElement | null;
+    expect(textarea).not.toBeNull();
+    expect(textarea?.value).toBe('Teks Polos Awal');
+    await act(() => {
+      textarea!.value = 'Catatan Arsitektur Baru';
+      textarea!.dispatchEvent(new Event('input', { bubbles: true }));
+      textarea!.dispatchEvent(new FocusEvent('blur'));
+    });
+    expect(props.onUpdateTextContent).toHaveBeenCalledWith('txt-plain', 'Catatan Arsitektur Baru');
+
+    // 3. Double-click group opens inline input and commits on Enter
+    const groupTextEl = Array.from(container.querySelectorAll('text')).find((t) =>
+      t.textContent?.includes('Main VPC')
+    );
+    const groupHit = groupTextEl?.closest('g[class]') as SVGGElement | null;
+    await act(() => {
+      groupHit?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
+    const groupInput = container.querySelector('input[type="text"]') as HTMLInputElement | null;
+    expect(groupInput).not.toBeNull();
+    expect(groupInput?.value).toBe('Main VPC');
+
+    // 4. inlineEditRequest from ContextMenu / F2 opens inline editor for requested item
+    await rerender({
+      ...props,
+      inlineEditRequest: { kind: 'edge', id: 'edge-1', nonce: 12345 },
+    });
+    const edgeInput = container.querySelector('input[type="text"]') as HTMLInputElement | null;
+    expect(edgeInput).not.toBeNull();
+    expect(edgeInput?.value).toBe('SQL');
+  });
+});

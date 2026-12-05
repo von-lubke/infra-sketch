@@ -53,7 +53,15 @@
     oncontextmenu={(e) => onContextMenu(e, 'text', item.id)}
     class={item.locked ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'}
   >
-    <rect x={0} y={0} width={item.width} height={item.height} rx={8} fill="transparent" />
+    <rect
+      x={0}
+      y={0}
+      width={item.width}
+      height={item.height}
+      rx={8}
+      fill="transparent"
+      pointer-events="all"
+    />
 
     {#each paths as p, i (i)}
       <path

@@ -38,7 +38,7 @@
         { keys: '] / [', desc: 'Bawa elemen ke depan atau kirim ke belakang' },
         { keys: 'Ctrl + L', desc: 'Kunci / buka kunci posisi elemen' },
         { keys: 'Ctrl + Z / Y', desc: 'Urungkan (Undo) atau Ulangi (Redo)' },
-        { keys: 'Double-click', desc: 'Edit label node, container, panah, atau catatan' },
+        { keys: 'F2 / Double-click', desc: 'Edit label node, container, panah, atau catatan' },
         { keys: 'Del / Backspace', desc: 'Hapus elemen terpilih' },
       ],
     },
