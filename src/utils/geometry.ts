@@ -9,6 +9,7 @@ import type {
   InfraText,
   Selection,
 } from '../types/diagram';
+import { getStackLayerOffsets } from './roughSvg';
 
 export interface Point {
   x: number;
@@ -343,15 +344,66 @@ export function getArrowheadPoints(tip: Point, angle: number, length = 12, sprea
   return [p1, p2];
 }
 
+export const COLLAPSED_GROUP_HEIGHT = 68;
+export const COLLAPSED_GROUP_MIN_WIDTH = 220;
+export const COLLAPSED_GROUP_MAX_WIDTH = 290;
+
+export function getCollapsedGroupBox(group: InfraGroup): RectBox {
+  const width = Math.max(
+    COLLAPSED_GROUP_MIN_WIDTH,
+    Math.min(group.width, COLLAPSED_GROUP_MAX_WIDTH)
+  );
+  const height = Math.min(group.height, COLLAPSED_GROUP_HEIGHT);
+  return {
+    id: group.id,
+    x: group.x,
+    y: group.y,
+    width,
+    height,
+  };
+}
+
+export function getEffectiveGroupBox(group: InfraGroup): RectBox {
+  if (group.collapsed) return getCollapsedGroupBox(group);
+  return {
+    id: group.id,
+    x: group.x,
+    y: group.y,
+    width: group.width,
+    height: group.height,
+  };
+}
+
 export function computeDiagramBounds(
   doc: DiagramDocument,
   selection?: Selection
 ): BoundingBox | null {
   const selectedIds = selection && selection.length > 0 ? new Set(selection.map((s) => `${s.kind}:${s.id}`)) : null;
 
-  const groups = selectedIds ? doc.groups.filter((g) => selectedIds.has(`group:${g.id}`)) : doc.groups;
-  const nodes = selectedIds ? doc.nodes.filter((n) => selectedIds.has(`node:${n.id}`)) : doc.nodes;
-  const texts = selectedIds ? doc.texts.filter((t) => selectedIds.has(`text:${t.id}`)) : doc.texts;
+  const groupById = new Map(doc.groups.map((g) => [g.id, g]));
+  const findOutermostCollapsed = (startGroupId: string | undefined): InfraGroup | null => {
+    let curId = startGroupId;
+    const seen = new Set<string>();
+    let outermost: InfraGroup | null = null;
+    while (curId && !seen.has(curId)) {
+      seen.add(curId);
+      const grp = groupById.get(curId);
+      if (!grp) break;
+      if (grp.collapsed) outermost = grp;
+      curId = grp.parentId;
+    }
+    return outermost;
+  };
+
+  const groups = (selectedIds ? doc.groups.filter((g) => selectedIds.has(`group:${g.id}`)) : doc.groups).filter(
+    (g) => !findOutermostCollapsed(g.parentId)
+  );
+  const nodes = (selectedIds ? doc.nodes.filter((n) => selectedIds.has(`node:${n.id}`)) : doc.nodes).filter(
+    (n) => !findOutermostCollapsed(n.parentId)
+  );
+  const texts = (selectedIds ? doc.texts.filter((t) => selectedIds.has(`text:${t.id}`)) : doc.texts).filter(
+    (t) => !findOutermostCollapsed(t.parentId)
+  );
   const edges = selectedIds
     ? doc.edges.filter(
         (e) =>
@@ -371,19 +423,26 @@ export function computeDiagramBounds(
   let maxY = -Infinity;
 
   for (const g of groups) {
-    const headerTextLen = g.label.length + (g.meta ? g.meta.length + 3 : 0);
-    const estHeaderW = 24 + headerTextLen * 8.2;
-    minX = Math.min(minX, g.x);
-    minY = Math.min(minY, g.y - 28);
-    maxX = Math.max(maxX, g.x + Math.max(g.width, estHeaderW));
-    maxY = Math.max(maxY, g.y + g.height);
+    const box = getEffectiveGroupBox(g);
+    const offsets = getStackLayerOffsets(g.stackCount);
+    const maxDx = offsets.length > 0 ? Math.max(...offsets.map((o) => o.dx)) : 0;
+    const maxDy = offsets.length > 0 ? Math.max(...offsets.map((o) => o.dy)) : 0;
+    const topBadgePad = offsets.length > 0 ? 12 : 0;
+    minX = Math.min(minX, box.x);
+    minY = Math.min(minY, box.y - topBadgePad);
+    maxX = Math.max(maxX, box.x + box.width + maxDx);
+    maxY = Math.max(maxY, box.y + box.height + maxDy);
   }
 
   for (const n of nodes) {
+    const offsets = getStackLayerOffsets(n.stackCount);
+    const maxDx = offsets.length > 0 ? Math.max(...offsets.map((o) => o.dx)) : 0;
+    const maxDy = offsets.length > 0 ? Math.max(...offsets.map((o) => o.dy)) : 0;
+    const topBadgePad = offsets.length > 0 ? 12 : 0;
     minX = Math.min(minX, n.x);
-    minY = Math.min(minY, n.y);
-    maxX = Math.max(maxX, n.x + n.width);
-    maxY = Math.max(maxY, n.y + n.height);
+    minY = Math.min(minY, n.y - topBadgePad);
+    maxX = Math.max(maxX, n.x + n.width + maxDx);
+    maxY = Math.max(maxY, n.y + n.height + maxDy);
   }
 
   for (const t of texts) {
@@ -393,11 +452,29 @@ export function computeDiagramBounds(
     maxY = Math.max(maxY, t.y + t.height);
   }
 
+  const resolveEffectiveForEdge = (id: string, kind: EndpointKind = 'node'): { key: string; box: RectBox } | null => {
+    const raw = resolveEdgeEndpoint(doc, id, kind);
+    if (!raw) return null;
+    const isGroup = kind === 'group' || (!doc.nodes.some((n) => n.id === id) && groupById.has(id));
+    if (isGroup) {
+      const grp = groupById.get(id)!;
+      const collapsedAnc = findOutermostCollapsed(grp.parentId);
+      const effectiveGrp = collapsedAnc ?? grp;
+      return { key: `group:${effectiveGrp.id}`, box: getEffectiveGroupBox(effectiveGrp) };
+    }
+    const node = doc.nodes.find((n) => n.id === id);
+    const collapsedAnc = node ? findOutermostCollapsed(node.parentId) : null;
+    if (collapsedAnc) {
+      return { key: `group:${collapsedAnc.id}`, box: getEffectiveGroupBox(collapsedAnc) };
+    }
+    return { key: `node:${id}`, box: raw };
+  };
+
   for (const e of edges) {
-    const src = resolveEdgeEndpoint(doc, e.sourceId, e.sourceKind);
-    const tgt = resolveEdgeEndpoint(doc, e.targetId, e.targetKind);
-    if (!src || !tgt) continue;
-    const geom = computeEdgeGeometry(e, src, tgt);
+    const src = resolveEffectiveForEdge(e.sourceId, e.sourceKind);
+    const tgt = resolveEffectiveForEdge(e.targetId, e.targetKind);
+    if (!src || !tgt || src.key === tgt.key) continue;
+    const geom = computeEdgeGeometry(e, src.box, tgt.box);
 
     for (const pt of geom.points) {
       minX = Math.min(minX, pt.x - 14);

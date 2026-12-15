@@ -7,6 +7,15 @@ import {
   DEFAULT_TEXT_WIDTH,
   GRID_SIZE,
 } from '../data/catalog';
+import {
+  BUTTON_ZOOM_FACTOR,
+  interpolateViewport,
+  prefersReducedMotion,
+  stepDiscreteZoom,
+  viewportEquals,
+  ZOOM_ANIM_TAU_SEC,
+  zoomViewportAt,
+} from '../utils/viewport';
 import { ARCHITECTURE_TEMPLATES, type ArchitectureTemplate } from '../data/templates';
 import type {
   AnchorSide,
@@ -18,11 +27,13 @@ import type {
   DiagramDocument,
   DiagramRecord,
   EndpointKind,
+  GroupLayoutMode,
   InfraEdge,
   InfraGroup,
   InfraNode,
   InfraText,
   Selection,
+  SelectionItem,
   SelectionKind,
   ToolMode,
   Viewport,
@@ -45,7 +56,10 @@ import {
   pasteClipboardEnvelope,
   reconcileContainment,
   reorderSelection,
+  reparentElement,
   selectionHas,
+  sortGroupsRespectingNesting,
+  toggleSelectionItem,
 } from '../utils/diagramOps';
 import { autoLayoutDiagram, type LayoutDirection } from '../utils/autoLayout';
 import { exportDiagramToJson, parseAndValidateDiagramJson, parseImportedFile } from '../utils/exportImport';
@@ -54,9 +68,14 @@ import {
   computeDiagramBounds,
   findSmallestContainingGroup,
   generateId,
+  getEffectiveGroupBox,
+  getGroupDescendantIds,
   randomSeed,
   snapValue,
 } from '../utils/geometry';
+import { applyGroupStackLayouts, computeGroupSummary } from '../utils/groupLayout';
+import { buildStencil, loadStencils, persistStencils, type Stencil } from './stencilStorage';
+import { applyTheme, loadInitialTheme, persistTheme, type ThemeMode } from './theme';
 import {
   createInitialHistoryState,
   historyReducer,
@@ -115,6 +134,8 @@ export class EditorStore {
   yamlImportModalOpen = $state(false);
   activeDiagramId = $state<string>('doc-default');
   libraryRecords = $state.raw<DiagramRecord[]>([]);
+  stencils = $state.raw<Stencil[]>(loadStencils());
+  theme = $state<ThemeMode>(loadInitialTheme());
   inlineEditRequest = $state<{ kind: SelectionKind; id: string; nonce: number } | null>(null);
   contextMenu = $state<ContextMenuState | null>(null);
   copiedStyle = $state<CopiedStyle | null>(null);
@@ -125,12 +146,21 @@ export class EditorStore {
   private toastTimer: number | null = null;
   private clipboardCache: ClipboardEnvelope | null = null;
   private activeCreatedAt = new Date().toISOString();
+  private viewportAnim: {
+    target: Viewport;
+    centerX: number;
+    centerY: number;
+    lastTime: number;
+    startTime: number;
+  } | null = null;
+  private viewportAnimRafId: number | null = null;
 
   constructor(initialDoc?: DiagramDocument) {
     if (initialDoc) {
       this.history = createInitialHistoryState(initialDoc);
     }
     this.clipboardCache = this.clipboardFallback;
+    applyTheme(this.theme);
   }
 
   doc = $derived(this.history.present);
@@ -194,7 +224,73 @@ export class EditorStore {
     this.canvasContainerEl = el;
   };
 
+  private cancelViewportAnimation = () => {
+    if (this.viewportAnimRafId !== null && typeof window !== 'undefined') {
+      window.cancelAnimationFrame(this.viewportAnimRafId);
+    }
+    this.viewportAnimRafId = null;
+    this.viewportAnim = null;
+  };
+
+  private stepViewportAnimation = (now: number) => {
+    this.viewportAnimRafId = null;
+    const anim = this.viewportAnim;
+    if (!anim) return;
+
+    const dt = Math.min(0.05, Math.max(0.001, (now - anim.lastTime) / 1000));
+    anim.lastTime = now;
+    const alpha = 1 - Math.exp(-dt / ZOOM_ANIM_TAU_SEC);
+
+    const next =
+      now - anim.startTime > 450
+        ? anim.target
+        : interpolateViewport(this.viewport, anim.target, alpha, anim.centerX, anim.centerY);
+
+    this.viewport = next;
+    if (viewportEquals(next, anim.target)) {
+      this.viewport = anim.target;
+      this.viewportAnim = null;
+    } else if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      this.viewportAnimRafId = window.requestAnimationFrame(this.stepViewportAnimation);
+    } else {
+      this.viewport = anim.target;
+      this.viewportAnim = null;
+    }
+  };
+
+  private animateViewportTo = (target: Viewport, centerX: number, centerY: number) => {
+    if (
+      prefersReducedMotion() ||
+      typeof window === 'undefined' ||
+      typeof window.requestAnimationFrame !== 'function'
+    ) {
+      this.cancelViewportAnimation();
+      this.viewport = target;
+      return;
+    }
+    const now = performance.now();
+    this.viewportAnim = {
+      target,
+      centerX,
+      centerY,
+      lastTime: this.viewportAnim?.lastTime ?? now - 16.6,
+      startTime: now,
+    };
+    if (this.viewportAnimRafId === null) {
+      this.viewportAnimRafId = window.requestAnimationFrame(this.stepViewportAnimation);
+    }
+  };
+
+  private getCanvasCenter() {
+    const rect = this.canvasContainerEl?.getBoundingClientRect();
+    return {
+      x: rect && rect.width > 0 ? rect.width / 2 : 450,
+      y: rect && rect.height > 0 ? rect.height / 2 : 300,
+    };
+  }
+
   setViewport = (updater: ViewportUpdater) => {
+    this.cancelViewportAnimation();
     this.viewport = typeof updater === 'function' ? updater(this.viewport) : updater;
   };
 
@@ -248,13 +344,14 @@ export class EditorStore {
     this.selection = [];
   };
 
-  fitToView = (targetDoc: DiagramDocument = this.doc) => {
+  fitToView = (targetDoc: DiagramDocument = this.doc, options?: { animate?: boolean }) => {
     const container = this.canvasContainerEl;
     if (!container) return;
     const rect = container.getBoundingClientRect();
     const bounds = computeDiagramBounds(targetDoc);
 
     if (!bounds || rect.width === 0 || rect.height === 0) {
+      this.cancelViewportAnimation();
       this.viewport = { panX: 60, panY: 60, zoom: 1 };
       return;
     }
@@ -268,11 +365,18 @@ export class EditorStore {
     const centerX = bounds.minX + bounds.width / 2;
     const centerY = bounds.minY + bounds.height / 2;
 
-    this.viewport = {
+    const targetViewport: Viewport = {
       zoom: nextZoom,
       panX: Math.round(rect.width / 2 - centerX * nextZoom),
       panY: Math.round(rect.height / 2 - centerY * nextZoom),
     };
+
+    if (options?.animate) {
+      this.animateViewportTo(targetViewport, rect.width / 2, rect.height / 2);
+    } else {
+      this.cancelViewportAnimation();
+      this.viewport = targetViewport;
+    }
   };
 
   private getViewportCenterWorld() {
@@ -285,12 +389,19 @@ export class EditorStore {
     };
   }
 
+  private getOpenDropGroups(doc: DiagramDocument): InfraGroup[] {
+    const collapsedIds = doc.groups.filter((g) => g.collapsed).map((g) => g.id);
+    if (collapsedIds.length === 0) return doc.groups;
+    const blocked = getGroupDescendantIds(doc, collapsedIds).groupIds;
+    return doc.groups.filter((g) => !blocked.has(g.id));
+  }
+
   addNodeAt = (component: CatalogComponent, worldX: number, worldY: number) => {
     const id = generateId('node');
     const x = snapValue(worldX - DEFAULT_NODE_WIDTH / 2, this.snapToGrid);
     const y = snapValue(worldY - DEFAULT_NODE_HEIGHT / 2, this.snapToGrid);
     this.setDocument((prev) => {
-      const parent = findSmallestContainingGroup(prev.groups, {
+      const parent = findSmallestContainingGroup(this.getOpenDropGroups(prev), {
         x,
         y,
         width: DEFAULT_NODE_WIDTH,
@@ -309,9 +420,12 @@ export class EditorStore {
         height: DEFAULT_NODE_HEIGHT,
         colorTheme: component.colorTheme,
         seed: randomSeed(),
+        ...(component.defaultStackCount && component.defaultStackCount > 1
+          ? { stackCount: component.defaultStackCount }
+          : {}),
         parentId: parent?.id,
       };
-      return { ...prev, nodes: [...prev.nodes, newNode] };
+      return applyGroupStackLayouts({ ...prev, nodes: [...prev.nodes, newNode] });
     });
     this.selection = [{ kind: 'node', id }];
     this.toolMode = 'select';
@@ -322,7 +436,7 @@ export class EditorStore {
     const x = snapValue(worldX - groupDef.defaultWidth / 2, this.snapToGrid);
     const y = snapValue(worldY - groupDef.defaultHeight / 2, this.snapToGrid);
     this.setDocument((prev) => {
-      const candidates = prev.groups.filter(
+      const candidates = this.getOpenDropGroups(prev).filter(
         (g) => g.width * g.height > groupDef.defaultWidth * groupDef.defaultHeight
       );
       const parent = findSmallestContainingGroup(candidates, {
@@ -342,9 +456,15 @@ export class EditorStore {
         height: groupDef.defaultHeight,
         colorTheme: groupDef.colorTheme,
         seed: randomSeed(),
+        ...(groupDef.defaultStackCount && groupDef.defaultStackCount > 1
+          ? { stackCount: groupDef.defaultStackCount }
+          : {}),
         parentId: parent?.id,
       };
-      return { ...prev, groups: [...prev.groups, newGroup] };
+      return applyGroupStackLayouts({
+        ...prev,
+        groups: sortGroupsRespectingNesting([...prev.groups, newGroup]),
+      });
     });
     this.selection = [{ kind: 'group', id }];
     this.toolMode = 'select';
@@ -355,7 +475,7 @@ export class EditorStore {
     const x = snapValue(worldX - DEFAULT_TEXT_WIDTH / 2, this.snapToGrid);
     const y = snapValue(worldY - DEFAULT_TEXT_HEIGHT / 2, this.snapToGrid);
     this.setDocument((prev) => {
-      const parent = findSmallestContainingGroup(prev.groups, {
+      const parent = findSmallestContainingGroup(this.getOpenDropGroups(prev), {
         x,
         y,
         width: DEFAULT_TEXT_WIDTH,
@@ -373,7 +493,7 @@ export class EditorStore {
         seed: randomSeed(),
         parentId: parent?.id,
       };
-      return { ...prev, texts: [...prev.texts, newText] };
+      return applyGroupStackLayouts({ ...prev, texts: [...prev.texts, newText] });
     });
     this.selection = [{ kind: 'text', id }];
     this.toolMode = 'select';
@@ -403,13 +523,16 @@ export class EditorStore {
       const parsed = JSON.parse(rawPayload) as
         | { itemKind: 'node'; id: string }
         | { itemKind: 'group'; kind: string }
-        | { itemKind: 'text'; variant: 'note' | 'text' };
+        | { itemKind: 'text'; variant: 'note' | 'text' }
+        | { itemKind: 'stencil'; id: string };
       if (parsed.itemKind === 'node') {
         const comp = CATALOG_COMPONENTS.find((c) => c.id === parsed.id);
         if (comp) this.addNodeAt(comp, worldX, worldY);
       } else if (parsed.itemKind === 'group') {
         const grp = CATALOG_GROUPS.find((g) => g.kind === parsed.kind);
         if (grp) this.addGroupAt(grp, worldX, worldY);
+      } else if (parsed.itemKind === 'stencil') {
+        this.insertStencil(parsed.id, worldX, worldY);
       } else if (parsed.itemKind === 'text') {
         this.addTextAt(worldX, worldY, parsed.variant === 'text' ? 'text' : 'note');
       }
@@ -481,23 +604,27 @@ export class EditorStore {
   };
 
   updateNode = (id: string, patch: Partial<InfraNode>, coalesceKey?: string) => {
-    this.setDocument(
-      (prev) => ({
+    const affectsLayout =
+      'stackCount' in patch || 'width' in patch || 'height' in patch;
+    this.setDocument((prev) => {
+      const next: DiagramDocument = {
         ...prev,
         nodes: prev.nodes.map((n) => (n.id === id ? { ...n, ...patch } : n)),
-      }),
-      coalesceKey
-    );
+      };
+      return affectsLayout ? applyGroupStackLayouts(next) : next;
+    }, coalesceKey);
   };
 
   updateGroup = (id: string, patch: Partial<InfraGroup>, coalesceKey?: string) => {
-    this.setDocument(
-      (prev) => ({
+    const affectsLayout =
+      'stackCount' in patch || 'layout' in patch || 'width' in patch || 'height' in patch;
+    this.setDocument((prev) => {
+      const next: DiagramDocument = {
         ...prev,
         groups: prev.groups.map((g) => (g.id === id ? { ...g, ...patch } : g)),
-      }),
-      coalesceKey
-    );
+      };
+      return affectsLayout ? applyGroupStackLayouts(next) : next;
+    }, coalesceKey);
   };
 
   updateEdge = (id: string, patch: Partial<InfraEdge>, coalesceKey?: string) => {
@@ -660,6 +787,177 @@ export class EditorStore {
     this.setDocument((prev) => distributeSelection(prev, sel, axis));
   };
 
+  selectedGroupSummary = $derived(
+    this.selectedGroup ? computeGroupSummary(this.doc, this.selectedGroup.id).label : ''
+  );
+
+  setGroupLayout = (groupId: string, layout: GroupLayoutMode) => {
+    this.setDocument((prev) => {
+      const updated: DiagramDocument = {
+        ...prev,
+        groups: prev.groups.map((g) =>
+          g.id === groupId ? { ...g, layout: layout === 'free' ? undefined : layout } : g
+        ),
+      };
+      return applyGroupStackLayouts(updated);
+    });
+  };
+
+  toggleGroupCollapse = (groupId: string) => {
+    const target = this.doc.groups.find((g) => g.id === groupId);
+    if (!target) return;
+    const nextCollapsed = !target.collapsed;
+    this.setDocument((prev) => ({
+      ...prev,
+      groups: prev.groups.map((g) =>
+        g.id === groupId ? { ...g, collapsed: nextCollapsed ? true : undefined } : g
+      ),
+    }));
+    if (nextCollapsed) {
+      const desc = getGroupDescendantIds(this.doc, [groupId]);
+      desc.groupIds.delete(groupId);
+      const hidesSelection = this.selection.some(
+        (s) =>
+          (s.kind === 'group' && desc.groupIds.has(s.id)) ||
+          (s.kind === 'node' && desc.nodeIds.has(s.id)) ||
+          (s.kind === 'text' && desc.textIds.has(s.id))
+      );
+      if (hidesSelection) {
+        this.selection = [{ kind: 'group', id: groupId }];
+      }
+    }
+  };
+
+  reparentItem = (kind: 'group' | 'node' | 'text', id: string, targetParentId: string | undefined) => {
+    this.setDocument((prev) => reparentElement(prev, kind, id, targetParentId));
+  };
+
+  selectLayerItem = (item: SelectionItem, additive: boolean) => {
+    if (additive) {
+      this.selection = toggleSelectionItem(this.selection, item);
+    } else {
+      this.selection = [item];
+    }
+  };
+
+  toggleItemLock = (kind: 'group' | 'node' | 'text', id: string) => {
+    this.setDocument((prev) => ({
+      ...prev,
+      groups:
+        kind === 'group'
+          ? prev.groups.map((g) => (g.id === id ? { ...g, locked: !g.locked } : g))
+          : prev.groups,
+      nodes:
+        kind === 'node'
+          ? prev.nodes.map((n) => (n.id === id ? { ...n, locked: !n.locked } : n))
+          : prev.nodes,
+      texts:
+        kind === 'text'
+          ? prev.texts.map((t) => (t.id === id ? { ...t, locked: !t.locked } : t))
+          : prev.texts,
+    }));
+  };
+
+  focusElement = (kind: 'group' | 'node' | 'text', id: string) => {
+    // Expand any collapsed ancestor so the focused element is visible
+    const groupById = new Map(this.doc.groups.map((g) => [g.id, g]));
+    let curParent =
+      kind === 'group'
+        ? groupById.get(id)?.parentId
+        : kind === 'node'
+          ? this.doc.nodes.find((n) => n.id === id)?.parentId
+          : this.doc.texts.find((t) => t.id === id)?.parentId;
+
+    const toExpand = new Set<string>();
+    const seen = new Set<string>();
+    while (curParent && !seen.has(curParent)) {
+      seen.add(curParent);
+      const parentGrp = groupById.get(curParent);
+      if (!parentGrp) break;
+      if (parentGrp.collapsed) toExpand.add(parentGrp.id);
+      curParent = parentGrp.parentId;
+    }
+
+    if (toExpand.size > 0) {
+      this.setDocument((prev) => ({
+        ...prev,
+        groups: prev.groups.map((g) => (toExpand.has(g.id) ? { ...g, collapsed: undefined } : g)),
+      }));
+    }
+
+    this.selection = [{ kind, id }];
+    const container = this.canvasContainerEl;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+
+    const targetBox =
+      kind === 'group'
+        ? (() => {
+            const g = this.doc.groups.find((it) => it.id === id);
+            return g ? getEffectiveGroupBox(g) : null;
+          })()
+        : kind === 'node'
+          ? (this.doc.nodes.find((it) => it.id === id) ?? null)
+          : (this.doc.texts.find((it) => it.id === id) ?? null);
+    if (!targetBox) return;
+
+    const cx = targetBox.x + targetBox.width / 2;
+    const cy = targetBox.y + targetBox.height / 2;
+    const targetViewport: Viewport = {
+      ...this.viewport,
+      panX: Math.round(rect.width / 2 - cx * this.viewport.zoom),
+      panY: Math.round(rect.height / 2 - cy * this.viewport.zoom),
+    };
+    this.animateViewportTo(targetViewport, rect.width / 2, rect.height / 2);
+  };
+
+  selectedGroupHasChildren = $derived.by(() => {
+    const grp = this.selectedGroup;
+    if (!grp) return false;
+    return (
+      this.doc.groups.some((g) => g.parentId === grp.id) ||
+      this.doc.nodes.some((n) => n.parentId === grp.id) ||
+      this.doc.texts.some((t) => t.parentId === grp.id)
+    );
+  });
+
+  fitGroupToChildren = (groupId: string) => {
+    const target = this.doc.groups.find((g) => g.id === groupId);
+    if (!target || target.locked) return;
+    const desc = getGroupDescendantIds(this.doc, [groupId]);
+    desc.groupIds.delete(groupId);
+    const childBoxes = [
+      ...this.doc.groups.filter((g) => desc.groupIds.has(g.id)),
+      ...this.doc.nodes.filter((n) => desc.nodeIds.has(n.id)),
+      ...this.doc.texts.filter((t) => desc.textIds.has(t.id)),
+    ];
+    if (childBoxes.length === 0) return;
+
+    const minX = Math.min(...childBoxes.map((b) => b.x));
+    const minY = Math.min(...childBoxes.map((b) => b.y));
+    const maxX = Math.max(...childBoxes.map((b) => b.x + b.width));
+    const maxY = Math.max(...childBoxes.map((b) => b.y + b.height));
+    const padSide = 28;
+    const padTop = 52;
+    const padBottom = 28;
+
+    const nextX = snapValue(minX - padSide, this.snapToGrid);
+    const nextY = snapValue(minY - padTop, this.snapToGrid);
+    const nextW = Math.max(160, snapValue(maxX + padSide - nextX, this.snapToGrid));
+    const nextH = Math.max(120, snapValue(maxY + padBottom - nextY, this.snapToGrid));
+
+    this.setDocument((prev) => {
+      const updated: DiagramDocument = {
+        ...prev,
+        groups: prev.groups.map((g) =>
+          g.id === groupId ? { ...g, x: nextX, y: nextY, width: nextW, height: nextH } : g
+        ),
+      };
+      return reconcileContainment(updated, [{ kind: 'group', id: groupId }]);
+    });
+  };
+
   autoLayout = (direction: LayoutDirection = 'LR') => {
     if (!this.hasElements) return;
     this.setDocument((prev) => autoLayoutDiagram(prev, { direction, updateAnchors: true }));
@@ -677,6 +975,63 @@ export class EditorStore {
       groups: prev.groups.map((g) => (selectionHas(sel, 'group', g.id) ? { ...g, locked: nextLocked } : g)),
       texts: prev.texts.map((t) => (selectionHas(sel, 'text', t.id) ? { ...t, locked: nextLocked } : t)),
     }));
+  };
+
+  toggleTheme = () => {
+    this.theme = this.theme === 'dark' ? 'light' : 'dark';
+    applyTheme(this.theme);
+    persistTheme(this.theme);
+  };
+
+  saveSelectionAsStencil = (name: string): boolean => {
+    const envelope = buildClipboardEnvelope(this.doc, this.selection);
+    if (!envelope) {
+      this.showToast('Pilih minimal satu node, container, atau teks untuk disimpan sebagai stensil.', 'error');
+      return false;
+    }
+    const stencil = buildStencil(name, envelope);
+    const next = [stencil, ...this.stencils];
+    this.stencils = next;
+    if (!persistStencils(next)) {
+      this.showToast('Stensil tersimpan sementara, tetapi penyimpanan browser penuh.', 'error');
+    } else {
+      this.showToast(`Stensil "${stencil.name}" disimpan.`);
+    }
+    return true;
+  };
+
+  renameStencil = (id: string, name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    this.stencils = this.stencils.map((s) => (s.id === id ? { ...s, name: trimmed } : s));
+    persistStencils(this.stencils);
+  };
+
+  deleteStencil = (id: string) => {
+    this.stencils = this.stencils.filter((s) => s.id !== id);
+    persistStencils(this.stencils);
+  };
+
+  insertStencil = (id: string, worldX?: number, worldY?: number) => {
+    const stencil = this.stencils.find((s) => s.id === id);
+    if (!stencil) return;
+    const env = stencil.envelope;
+    const boxes = [...env.groups, ...env.nodes, ...env.texts];
+    if (boxes.length === 0) return;
+    const minX = Math.min(...boxes.map((b) => b.x));
+    const minY = Math.min(...boxes.map((b) => b.y));
+    const maxX = Math.max(...boxes.map((b) => b.x + b.width));
+    const maxY = Math.max(...boxes.map((b) => b.y + b.height));
+    const target = worldX === undefined || worldY === undefined ? this.getViewportCenterWorld() : { x: worldX, y: worldY };
+    const offset = {
+      x: snapValue(target.x - (minX + maxX) / 2, this.snapToGrid),
+      y: snapValue(target.y - (minY + maxY) / 2, this.snapToGrid),
+    };
+    const { nextDoc, pastedSelection } = pasteClipboardEnvelope(this.doc, env, offset);
+    if (pastedSelection.length === 0) return;
+    this.setDocument(() => nextDoc);
+    this.selection = pastedSelection;
+    this.toolMode = 'select';
   };
 
   selectAll = () => {
@@ -964,23 +1319,33 @@ export class EditorStore {
       }
       if (e.key === '=' || e.key === '+') {
         e.preventDefault();
-        this.viewport = {
-          ...this.viewport,
-          zoom: Math.min(2.2, Number((this.viewport.zoom + 0.15).toFixed(2))),
-        };
+        const center = this.getCanvasCenter();
+        const base = this.viewportAnim?.target ?? this.viewport;
+        const nextZoom = stepDiscreteZoom(base.zoom, BUTTON_ZOOM_FACTOR, true);
+        this.animateViewportTo(
+          zoomViewportAt(base, center.x, center.y, nextZoom),
+          center.x,
+          center.y
+        );
         return;
       }
       if (e.key === '-') {
         e.preventDefault();
-        this.viewport = {
-          ...this.viewport,
-          zoom: Math.max(0.35, Number((this.viewport.zoom - 0.15).toFixed(2))),
-        };
+        const center = this.getCanvasCenter();
+        const base = this.viewportAnim?.target ?? this.viewport;
+        const nextZoom = stepDiscreteZoom(base.zoom, 1 / BUTTON_ZOOM_FACTOR, true);
+        this.animateViewportTo(
+          zoomViewportAt(base, center.x, center.y, nextZoom),
+          center.x,
+          center.y
+        );
         return;
       }
       if (e.key === '0') {
         e.preventDefault();
-        this.viewport = { ...this.viewport, zoom: 1 };
+        const center = this.getCanvasCenter();
+        const base = this.viewportAnim?.target ?? this.viewport;
+        this.animateViewportTo(zoomViewportAt(base, center.x, center.y, 1), center.x, center.y);
         return;
       }
     }

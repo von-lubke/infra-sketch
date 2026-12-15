@@ -15,6 +15,7 @@ import {
   getGroupDescendantIds,
   randomSeed,
 } from './geometry';
+import { applyGroupStackLayouts } from './groupLayout';
 
 export interface ClipboardEnvelope {
   app: 'infrasketch-clipboard';
@@ -64,13 +65,13 @@ export function deleteSelection(doc: DiagramDocument, selection: Selection): Dia
     return !srcDeleted && !tgtDeleted;
   });
 
-  return {
+  return applyGroupStackLayouts({
     ...doc,
     groups: remainingGroups,
     nodes: remainingNodes,
     texts: remainingTexts,
     edges: remainingEdges,
-  };
+  });
 }
 
 /**
@@ -381,7 +382,8 @@ export function nudgeSelection(
 }
 
 /**
- * Updates `parentId` for moved nodes, texts, and standalone groups based on smallest enclosing container.
+ * Updates `parentId` for moved nodes, texts, and standalone groups based on smallest enclosing
+ * open (non-collapsed) container, then applies auto-stack layouts on affected containers.
  */
 export function reconcileContainment(doc: DiagramDocument, moved: Selection): DiagramDocument {
   const movedGroupIds = new Set(moved.filter((s) => s.kind === 'group').map((s) => s.id));
@@ -390,10 +392,15 @@ export function reconcileContainment(doc: DiagramDocument, moved: Selection): Di
 
   const descendants = getGroupDescendantIds(doc, movedGroupIds);
 
+  // Exclude collapsed containers (and anything nested inside them) as drop targets
+  const collapsedRootIds = doc.groups.filter((g) => g.collapsed).map((g) => g.id);
+  const blockedTargets = getGroupDescendantIds(doc, collapsedRootIds).groupIds;
+
+  const openGroups = doc.groups.filter((g) => !blockedTargets.has(g.id));
+
   const groups = doc.groups.map((g) => {
     if (!movedGroupIds.has(g.id)) return g;
-    // Top-level moved group can nest inside a larger stationary group
-    const candidates = doc.groups.filter(
+    const candidates = openGroups.filter(
       (other) =>
         other.id !== g.id &&
         !descendants.groupIds.has(other.id) &&
@@ -404,21 +411,156 @@ export function reconcileContainment(doc: DiagramDocument, moved: Selection): Di
     return g.parentId === nextParentId ? g : { ...g, parentId: nextParentId };
   });
 
+  const openAfterGroups = groups.filter((g) => !blockedTargets.has(g.id));
+
   const nodes = doc.nodes.map((n) => {
     if (!movedNodeIds.has(n.id) || descendants.nodeIds.has(n.id)) return n;
-    const parent = findSmallestContainingGroup(groups, n);
+    const parent = findSmallestContainingGroup(openAfterGroups, n);
     const nextParentId = parent?.id;
     return n.parentId === nextParentId ? n : { ...n, parentId: nextParentId };
   });
 
   const texts = doc.texts.map((t) => {
     if (!movedTextIds.has(t.id) || descendants.textIds.has(t.id)) return t;
-    const parent = findSmallestContainingGroup(groups, t);
+    const parent = findSmallestContainingGroup(openAfterGroups, t);
     const nextParentId = parent?.id;
     return t.parentId === nextParentId ? t : { ...t, parentId: nextParentId };
   });
 
-  return { ...doc, groups, nodes, texts };
+  return applyGroupStackLayouts({
+    ...doc,
+    groups: sortGroupsRespectingNesting(groups),
+    nodes,
+    texts,
+  });
+}
+
+export function wouldCreateGroupCycle(
+  doc: Pick<DiagramDocument, 'groups'>,
+  groupId: string,
+  targetParentId: string | undefined
+): boolean {
+  if (!targetParentId) return false;
+  if (targetParentId === groupId) return true;
+  const byId = new Map(doc.groups.map((g) => [g.id, g]));
+  let cur: string | undefined = targetParentId;
+  const seen = new Set<string>([groupId]);
+  while (cur) {
+    if (seen.has(cur)) return true;
+    seen.add(cur);
+    cur = byId.get(cur)?.parentId;
+  }
+  return false;
+}
+
+/**
+ * Reparents a node, text, or group into `targetParentId` (or root when `undefined`),
+ * adjusting coordinates / parent bounds when moved into a free container and applying
+ * auto-stack layout when the container uses `vstack` / `hstack` / `grid`.
+ */
+export function reparentElement(
+  doc: DiagramDocument,
+  kind: 'group' | 'node' | 'text',
+  id: string,
+  targetParentId: string | undefined
+): DiagramDocument {
+  const nextParent = targetParentId && doc.groups.some((g) => g.id === targetParentId)
+    ? targetParentId
+    : undefined;
+
+  if (kind === 'group' && wouldCreateGroupCycle(doc, id, nextParent)) {
+    return doc;
+  }
+
+  let groups = doc.groups.map((g) => ({ ...g }));
+  let nodes = doc.nodes.map((n) => ({ ...n }));
+  let texts = doc.texts.map((t) => ({ ...t }));
+
+  let itemBox: { x: number; y: number; width: number; height: number } | undefined;
+  let currentParentId: string | undefined;
+
+  if (kind === 'group') {
+    const g = groups.find((it) => it.id === id);
+    if (!g) return doc;
+    currentParentId = g.parentId;
+    if (currentParentId === nextParent) return doc;
+    g.parentId = nextParent;
+    itemBox = g;
+  } else if (kind === 'node') {
+    const n = nodes.find((it) => it.id === id);
+    if (!n) return doc;
+    currentParentId = n.parentId;
+    if (currentParentId === nextParent) return doc;
+    n.parentId = nextParent;
+    itemBox = n;
+  } else {
+    const t = texts.find((it) => it.id === id);
+    if (!t) return doc;
+    currentParentId = t.parentId;
+    if (currentParentId === nextParent) return doc;
+    t.parentId = nextParent;
+    itemBox = t;
+  }
+
+  // If moving into a free-layout parent and item lies outside, move it inside & expand parent
+  if (nextParent && itemBox) {
+    const parentGrp = groups.find((g) => g.id === nextParent);
+    if (parentGrp && (!parentGrp.layout || parentGrp.layout === 'free')) {
+      const padSide = 28;
+      const padTop = 52;
+      const padBottom = 28;
+      const alreadyInside =
+        itemBox.x >= parentGrp.x + 12 &&
+        itemBox.y >= parentGrp.y + 38 &&
+        itemBox.x + itemBox.width <= parentGrp.x + parentGrp.width - 12 &&
+        itemBox.y + itemBox.height <= parentGrp.y + parentGrp.height - 12;
+
+      if (!alreadyInside) {
+        const siblingBoxes = [
+          ...groups.filter((g) => g.parentId === nextParent && !(kind === 'group' && g.id === id)),
+          ...nodes.filter((n) => n.parentId === nextParent && !(kind === 'node' && n.id === id)),
+          ...texts.filter((t) => t.parentId === nextParent && !(kind === 'text' && t.id === id)),
+        ];
+        const targetX = parentGrp.x + padSide;
+        const targetY =
+          siblingBoxes.length > 0
+            ? Math.max(...siblingBoxes.map((b) => b.y + b.height)) + 20
+            : parentGrp.y + padTop;
+        const dx = Math.round(targetX - itemBox.x);
+        const dy = Math.round(targetY - itemBox.y);
+
+        if (kind === 'group') {
+          const desc = getGroupDescendantIds({ groups, nodes, texts }, [id]);
+          groups = groups.map((g) => (desc.groupIds.has(g.id) ? { ...g, x: g.x + dx, y: g.y + dy } : g));
+          nodes = nodes.map((n) => (desc.nodeIds.has(n.id) ? { ...n, x: n.x + dx, y: n.y + dy } : n));
+          texts = texts.map((t) => (desc.textIds.has(t.id) ? { ...t, x: t.x + dx, y: t.y + dy } : t));
+        } else if (kind === 'node') {
+          nodes = nodes.map((n) => (n.id === id ? { ...n, x: n.x + dx, y: n.y + dy } : n));
+        } else {
+          texts = texts.map((t) => (t.id === id ? { ...t, x: t.x + dx, y: t.y + dy } : t));
+        }
+
+        const movedRight = targetX + itemBox.width + padSide;
+        const movedBottom = targetY + itemBox.height + padBottom;
+        groups = groups.map((g) =>
+          g.id === nextParent
+            ? {
+                ...g,
+                width: Math.max(g.width, movedRight - g.x),
+                height: Math.max(g.height, movedBottom - g.y),
+              }
+            : g
+        );
+      }
+    }
+  }
+
+  return applyGroupStackLayouts({
+    ...doc,
+    groups: sortGroupsRespectingNesting(groups),
+    nodes,
+    texts,
+  });
 }
 
 function reorderArray<T extends { id: string }>(
@@ -458,7 +600,7 @@ function reorderArray<T extends { id: string }>(
 /**
  * Ensures child groups always appear after their parent groups in render/hit order.
  */
-function sortGroupsRespectingNesting(groups: InfraGroup[]): InfraGroup[] {
+export function sortGroupsRespectingNesting(groups: InfraGroup[]): InfraGroup[] {
   const byId = new Map(groups.map((g) => [g.id, g]));
   const depthOf = (g: InfraGroup): number => {
     let depth = 0;

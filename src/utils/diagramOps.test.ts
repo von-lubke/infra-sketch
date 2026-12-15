@@ -10,6 +10,7 @@ import {
   nudgeSelection,
   parseClipboardEnvelope,
   pasteClipboardEnvelope,
+  reconcileContainment,
   reorderSelection,
 } from './diagramOps';
 
@@ -153,5 +154,35 @@ describe('diagramOps', () => {
     expect(dist.nodes.find((n) => n.id === 'd1')!.x).toBe(0);
     expect(dist.nodes.find((n) => n.id === 'd2')!.x).toBe(200);
     expect(dist.nodes.find((n) => n.id === 'd3')!.x).toBe(400);
+  });
+
+  it('sorts parent groups before child groups when reconcileContainment nests an existing group and preserves stackCount on clone', () => {
+    const doc = ARCHITECTURE_TEMPLATES[1].build(); // microservices-k8s with nested groups + stackCount
+    const podGroup = doc.groups.find((g) => g.id === 'grp-order-pod')!;
+    const nsGroup = doc.groups.find((g) => g.id === 'grp-k8s-ns')!;
+    const clusterGroup = doc.groups.find((g) => g.id === 'grp-k8s')!;
+
+    // Deliberately reverse group order and clear child parentId, then reconcile
+    const reversed = {
+      ...doc,
+      groups: [
+        { ...podGroup, parentId: undefined },
+        nsGroup,
+        clusterGroup,
+      ],
+    };
+    const reconciled = reconcileContainment(reversed, [{ kind: 'group', id: 'grp-order-pod' }]);
+    expect(reconciled.groups.find((g) => g.id === 'grp-order-pod')?.parentId).toBe('grp-k8s-ns');
+
+    const clusterIdx = reconciled.groups.findIndex((g) => g.id === 'grp-k8s');
+    const nsIdx = reconciled.groups.findIndex((g) => g.id === 'grp-k8s-ns');
+    const podIdx = reconciled.groups.findIndex((g) => g.id === 'grp-order-pod');
+    expect(clusterIdx).toBeLessThan(nsIdx);
+    expect(nsIdx).toBeLessThan(podIdx);
+
+    const { nextDoc } = cloneElements(doc, [{ kind: 'group', id: 'grp-order-pod' }], { x: 40, y: 40 });
+    const clonedPodGroups = nextDoc.groups.filter((g) => g.kind === 'k8s-pod-box');
+    expect(clonedPodGroups).toHaveLength(2);
+    expect(clonedPodGroups.every((g) => g.stackCount === 4)).toBe(true);
   });
 });

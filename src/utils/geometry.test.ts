@@ -144,4 +144,25 @@ describe('geometry', () => {
     expect(pickClosestAnchor(doc.nodes[0], { x: 200, y: 100 })).toBe('top');
     expect(pickClosestAnchor(doc.nodes[0], { x: 500, y: 185 })).toBe('right');
   });
+
+  it('expands diagram bounds to cover stacked card offsets and top-right replica badges', () => {
+    const doc = makeBaseDoc();
+    doc.edges = [];
+    doc.groups = [];
+    doc.nodes = [
+      {
+        ...doc.nodes[0],
+        x: 100,
+        y: 100,
+        width: 184,
+        height: 76,
+        stackCount: 4,
+      },
+    ];
+    const bounds = computeDiagramBounds(doc);
+    expect(bounds).not.toBeNull();
+    expect(bounds!.minY).toBe(88); // 100 - 12 top badge padding
+    expect(bounds!.maxX).toBe(294); // 100 + 184 + 10 stack offset
+    expect(bounds!.maxY).toBe(186); // 100 + 76 + 10 stack offset
+  });
 });

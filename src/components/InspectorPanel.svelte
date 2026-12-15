@@ -13,16 +13,35 @@
   import Copy from '@lucide/svelte/icons/copy';
   import Lock from '@lucide/svelte/icons/lock';
   import LockOpen from '@lucide/svelte/icons/lock-open';
+  import Maximize2 from '@lucide/svelte/icons/maximize-2';
+  import Minimize2 from '@lucide/svelte/icons/minimize-2';
+  import Minus from '@lucide/svelte/icons/minus';
   import Paintbrush from '@lucide/svelte/icons/paintbrush';
   import PanelRightClose from '@lucide/svelte/icons/panel-right-close';
+  import Plus from '@lucide/svelte/icons/plus';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import X from '@lucide/svelte/icons/x';
-  import { COLOR_THEME_LIST, ICON_LABELS, ICON_PATHS, PROVIDER_LABELS } from '../data/catalog';
-  import type { AlignMode, DistributeAxis } from '../utils/diagramOps';
+  import {
+    CATALOG_GROUPS,
+    ICON_LABELS,
+    ICON_PATHS,
+    PROVIDER_LABELS,
+    getColorThemeList,
+  } from '../data/catalog';
+  import type { ThemeMode } from '../stores/theme';
+  import {
+    type AlignMode,
+    type DistributeAxis,
+    wouldCreateGroupCycle,
+  } from '../utils/diagramOps';
+  import { GROUP_LAYOUT_LABELS } from '../utils/groupLayout';
+  import { normalizeStackCount } from '../utils/roughSvg';
   import type {
     ArrowHeadMode,
     ColorTheme,
     EdgeRouting,
+    GroupKind,
+    GroupLayoutMode,
     InfraEdge,
     InfraGroup,
     InfraNode,
@@ -40,10 +59,21 @@
     hasCopiedStyle: boolean;
     isSelectionLocked: boolean;
     movableSelectionCount?: number;
+    groups?: InfraGroup[];
+    selectedGroupHasChildren?: boolean;
+    selectedGroupSummary?: string;
     onUpdateNode: (id: string, patch: Partial<InfraNode>, coalesceKey?: string) => void;
     onUpdateGroup: (id: string, patch: Partial<InfraGroup>, coalesceKey?: string) => void;
     onUpdateEdge: (id: string, patch: Partial<InfraEdge>, coalesceKey?: string) => void;
     onUpdateText: (id: string, patch: Partial<InfraText>, coalesceKey?: string) => void;
+    onSetGroupLayout?: (groupId: string, layout: GroupLayoutMode) => void;
+    onToggleGroupCollapse?: (groupId: string) => void;
+    onReparentItem?: (
+      kind: 'group' | 'node' | 'text',
+      id: string,
+      targetParentId: string | undefined
+    ) => void;
+    onFitGroupToChildren?: (groupId: string) => void;
     onBulkSetColor: (color: ColorTheme) => void;
     onReorder: (direction: 'forward' | 'backward' | 'front' | 'back') => void;
     onAlign?: (mode: AlignMode) => void;
@@ -54,6 +84,7 @@
     onDuplicateSelected: () => void;
     onDeleteSelected: () => void;
     onClose: () => void;
+    themeMode?: ThemeMode;
   }
 
   let {
@@ -65,10 +96,17 @@
     hasCopiedStyle,
     isSelectionLocked,
     movableSelectionCount = 0,
+    groups = [],
+    selectedGroupHasChildren = false,
+    selectedGroupSummary = '',
     onUpdateNode,
     onUpdateGroup,
     onUpdateEdge,
     onUpdateText,
+    onSetGroupLayout,
+    onToggleGroupCollapse,
+    onReparentItem,
+    onFitGroupToChildren,
     onBulkSetColor,
     onReorder,
     onAlign,
@@ -79,6 +117,7 @@
     onDuplicateSelected,
     onDeleteSelected,
     onClose,
+    themeMode = 'light',
   }: Props = $props();
 
   const ICON_KEYS = Object.keys(ICON_PATHS);
@@ -120,6 +159,23 @@
       : Boolean(selectedNode || selectedGroup || selectedText)
   );
 
+  const STACK_PRESETS = [1, 2, 3, 5];
+  const GROUP_LAYOUT_MODES: GroupLayoutMode[] = ['free', 'vstack', 'hstack', 'grid'];
+
+  const validParentGroupsForGroup = $derived.by(() => {
+    if (!selectedGroup) return [];
+    return groups.filter(
+      (g) => g.id !== selectedGroup.id && !wouldCreateGroupCycle({ groups }, selectedGroup.id, g.id)
+    );
+  });
+
+  function updateStackCount(target: 'node' | 'group', id: string, rawCount: number) {
+    const count = normalizeStackCount(rawCount);
+    const patch = { stackCount: count > 1 ? count : undefined };
+    if (target === 'node') onUpdateNode(id, patch);
+    else onUpdateGroup(id, patch);
+  }
+
   function handleColorSelect(color: ColorTheme) {
     if (isMulti) {
       onBulkSetColor(color);
@@ -134,6 +190,70 @@
     }
   }
 </script>
+
+{#snippet stackCountField(
+  targetKind: 'node' | 'group',
+  id: string,
+  rawCount: number | undefined,
+  inputId: string,
+  decLabel: string,
+  incLabel: string
+)}
+  {@const count = normalizeStackCount(rawCount)}
+  <div class="space-y-2">
+    <div class="flex items-center justify-between">
+      <label for={inputId} class="block text-xs font-medium text-slate-700">
+        Tumpukan / Replica
+      </label>
+      <span class="text-[11px] font-mono text-slate-400">×{count}</span>
+    </div>
+    <div class="flex items-center gap-1.5">
+      <button
+        type="button"
+        aria-label={decLabel}
+        disabled={count <= 1}
+        onclick={() => updateStackCount(targetKind, id, count - 1)}
+        class="w-8 h-8 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center text-slate-700 cursor-pointer"
+      >
+        <Minus class="w-3.5 h-3.5" />
+      </button>
+      <input
+        id={inputId}
+        type="number"
+        min={1}
+        max={99}
+        value={count}
+        oninput={(e) => {
+          const val = Number(e.currentTarget.value);
+          if (Number.isFinite(val)) updateStackCount(targetKind, id, val);
+        }}
+        class="w-full h-8 px-2 text-center text-xs font-mono text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-500 focus:bg-white"
+      />
+      <button
+        type="button"
+        aria-label={incLabel}
+        disabled={count >= 99}
+        onclick={() => updateStackCount(targetKind, id, count + 1)}
+        class="w-8 h-8 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center text-slate-700 cursor-pointer"
+      >
+        <Plus class="w-3.5 h-3.5" />
+      </button>
+    </div>
+    <div class="grid grid-cols-4 gap-1 p-1 bg-slate-100 rounded-lg">
+      {#each STACK_PRESETS as preset (preset)}
+        <button
+          type="button"
+          onclick={() => updateStackCount(targetKind, id, preset)}
+          class={`py-1 text-[11px] font-mono font-medium rounded-md transition-colors cursor-pointer ${
+            count === preset ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          {preset}×
+        </button>
+      {/each}
+    </div>
+  </div>
+{/snippet}
 
 {#if selection.length > 0}
   <aside class="w-[264px] shrink-0 bg-white border-l border-slate-200 flex flex-col h-full z-20">
@@ -221,6 +341,36 @@
           />
         </div>
 
+        {@render stackCountField(
+          'node',
+          selectedNode.id,
+          selectedNode.stackCount,
+          'node-stack-input',
+          'Kurangi replica node',
+          'Tambah replica node'
+        )}
+
+        {#if groups.length > 0 && onReparentItem && !selectedNode.locked}
+          <div class="space-y-1.5">
+            <label for="node-parent-select" class="block text-xs font-medium text-slate-700">
+              Container Induk
+            </label>
+            <select
+              id="node-parent-select"
+              value={selectedNode.parentId ?? ''}
+              onchange={(e) =>
+                selectedNode &&
+                onReparentItem('node', selectedNode.id, e.currentTarget.value || undefined)}
+              class="w-full px-3 py-2 text-xs text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-500 focus:bg-white transition-colors"
+            >
+              <option value="">Kanvas Utama (Root)</option>
+              {#each groups as grp (grp.id)}
+                <option value={grp.id}>{grp.label}</option>
+              {/each}
+            </select>
+          </div>
+        {/if}
+
         <div class="space-y-2">
           <span class="block text-xs font-medium text-slate-700">Ikon Komponen</span>
           <div class="grid grid-cols-6 gap-1.5">
@@ -247,8 +397,26 @@
       <!-- Single Group Fields -->
       {#if !isMulti && selectedGroup}
         <div class="space-y-1.5">
+          <label for="group-kind-select" class="block text-xs font-medium text-slate-700">
+            Tipe Container
+          </label>
+          <select
+            id="group-kind-select"
+            value={selectedGroup.kind}
+            onchange={(e) =>
+              selectedGroup &&
+              onUpdateGroup(selectedGroup.id, { kind: e.currentTarget.value as GroupKind })}
+            class="w-full px-3 py-2 text-xs text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-500 focus:bg-white transition-colors"
+          >
+            {#each CATALOG_GROUPS as grpOpt (grpOpt.kind)}
+              <option value={grpOpt.kind}>{grpOpt.label}</option>
+            {/each}
+          </select>
+        </div>
+
+        <div class="space-y-1.5">
           <label for="group-label-input" class="block text-xs font-medium text-slate-700">
-            Nama VPC / Subnet
+            Nama Container
           </label>
           <input
             id="group-label-input"
@@ -261,14 +429,14 @@
                 { label: e.currentTarget.value },
                 `group:${selectedGroup.id}:label`
               )}
-            placeholder="Misal: Production VPC"
+            placeholder="Misal: Production VPC / Pod"
             class="w-full px-3 py-2 text-xs text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-500 focus:bg-white transition-colors"
           />
         </div>
 
         <div class="space-y-1.5">
           <label for="group-meta-input" class="block text-xs font-medium text-slate-700">
-            CIDR / Region
+            CIDR / Namespace / Info
           </label>
           <input
             id="group-meta-input"
@@ -281,9 +449,99 @@
                 { meta: e.currentTarget.value },
                 `group:${selectedGroup.id}:meta`
               )}
-            placeholder="Misal: 10.0.1.0/24"
+            placeholder="Misal: 10.0.1.0/24 atau prod"
             class="w-full px-3 py-2 text-xs font-mono text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-500 focus:bg-white transition-colors"
           />
+        </div>
+
+        {@render stackCountField(
+          'group',
+          selectedGroup.id,
+          selectedGroup.stackCount,
+          'group-stack-input',
+          'Kurangi replica container',
+          'Tambah replica container'
+        )}
+
+        {#if onSetGroupLayout}
+          <div class="space-y-2">
+            <span class="block text-xs font-medium text-slate-700">Auto-Stack Isi</span>
+            <div class="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg">
+              {#each GROUP_LAYOUT_MODES as mode (mode)}
+                {@const active = (selectedGroup.layout ?? 'free') === mode}
+                <button
+                  type="button"
+                  onclick={() => selectedGroup && onSetGroupLayout(selectedGroup.id, mode)}
+                  class={`py-1.5 text-[11px] font-medium rounded-md transition-colors cursor-pointer px-2 ${
+                    active ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {GROUP_LAYOUT_LABELS[mode]}
+                </button>
+              {/each}
+            </div>
+          </div>
+        {/if}
+
+        {#if validParentGroupsForGroup.length > 0 && onReparentItem && !selectedGroup.locked}
+          <div class="space-y-1.5">
+            <label for="group-parent-select" class="block text-xs font-medium text-slate-700">
+              Container Induk
+            </label>
+            <select
+              id="group-parent-select"
+              value={selectedGroup.parentId ?? ''}
+              onchange={(e) =>
+                selectedGroup &&
+                onReparentItem('group', selectedGroup.id, e.currentTarget.value || undefined)}
+              class="w-full px-3 py-2 text-xs text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-500 focus:bg-white transition-colors"
+            >
+              <option value="">Kanvas Utama (Root)</option>
+              {#each validParentGroupsForGroup as grp (grp.id)}
+                <option value={grp.id}>{grp.label}</option>
+              {/each}
+            </select>
+          </div>
+        {/if}
+
+        <div class="space-y-1.5">
+          {#if onToggleGroupCollapse}
+            <button
+              type="button"
+              onclick={() => selectedGroup && onToggleGroupCollapse(selectedGroup.id)}
+              class={`w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium border rounded-lg transition-colors cursor-pointer ${
+                selectedGroup.collapsed
+                  ? 'bg-indigo-50 border-indigo-300 text-indigo-800 hover:bg-indigo-100'
+                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <span class="flex items-center gap-1.5">
+                {#if selectedGroup.collapsed}
+                  <Maximize2 class="w-3.5 h-3.5" />
+                  <span>Buka Lipatan</span>
+                {:else}
+                  <Minimize2 class="w-3.5 h-3.5" />
+                  <span>Lipat Container</span>
+                {/if}
+              </span>
+              {#if selectedGroupSummary}
+                <span class="text-[10px] font-mono text-slate-400 truncate max-w-[100px]">
+                  {selectedGroupSummary}
+                </span>
+              {/if}
+            </button>
+          {/if}
+
+          {#if selectedGroupHasChildren && onFitGroupToChildren && !selectedGroup.locked && !selectedGroup.collapsed}
+            <button
+              type="button"
+              onclick={() => selectedGroup && onFitGroupToChildren(selectedGroup.id)}
+              class="w-full flex items-center justify-center gap-1.5 py-2 text-xs font-medium text-indigo-700 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors cursor-pointer"
+            >
+              <Maximize2 class="w-3.5 h-3.5" />
+              <span>Sesuaikan Ukuran ke Isi</span>
+            </button>
+          {/if}
         </div>
       {/if}
 
@@ -350,6 +608,20 @@
             class="w-full px-3 py-2 text-xs text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-500 focus:bg-white transition-colors"
           />
         </div>
+
+        <button
+          type="button"
+          aria-pressed={Boolean(selectedEdge.animated)}
+          onclick={() => selectedEdge && onUpdateEdge(selectedEdge.id, { animated: selectedEdge.animated ? undefined : true })}
+          class={`w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium border rounded-lg transition-colors cursor-pointer ${
+            selectedEdge.animated
+              ? 'bg-indigo-50 border-indigo-300 text-indigo-800 hover:bg-indigo-100'
+              : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+          }`}
+        >
+          <span>Animasi Aliran Traffic</span>
+          <span class="text-[10px] font-mono text-slate-400">{selectedEdge.animated ? 'ON' : 'OFF'}</span>
+        </button>
 
         <div class="space-y-2">
           <span class="block text-xs font-medium text-slate-700">Gaya Garis</span>
@@ -516,7 +788,7 @@
       <div class="space-y-2">
         <span class="block text-xs font-medium text-slate-700">Warna Sketsa</span>
         <div class="grid grid-cols-7 gap-1.5">
-          {#each COLOR_THEME_LIST as theme (theme.id)}
+          {#each getColorThemeList(themeMode) as theme (theme.id)}
             {@const isSelected = currentColor === theme.id}
             <button
               type="button"

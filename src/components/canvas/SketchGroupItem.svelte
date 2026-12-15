@@ -2,14 +2,24 @@
 
 <script lang="ts">
   import Lock from '@lucide/svelte/icons/lock';
-  import { COLOR_THEMES } from '../../data/catalog';
+  import { COLOR_THEMES, GROUP_STYLE_MAP, ICON_PATHS, getColorTheme } from '../../data/catalog';
+  import type { ThemeMode } from '../../stores/theme';
   import type { AnchorSide, EndpointKind, InfraGroup } from '../../types/diagram';
   import { getAnchorPoint, type RectBox } from '../../utils/geometry';
-  import { generateGroupSketchPaths } from '../../utils/roughSvg';
+  import {
+    generateGroupSketchPaths,
+    getGroupHeaderLayout,
+    getStackBadgeLayout,
+    GROUP_HEADER_LAYOUT,
+  } from '../../utils/roughSvg';
   import { ANCHOR_SIDES, type ResizeCorner } from './canvasTypes';
 
   interface Props {
     group: InfraGroup;
+    themeMode?: ThemeMode;
+    effectiveWidth?: number;
+    effectiveHeight?: number;
+    summaryText?: string;
     isSelected: boolean;
     showResizeHandles: boolean;
     isConnectOrigin: boolean;
@@ -25,11 +35,16 @@
       box: RectBox,
       side: AnchorSide
     ) => void;
+    onToggleCollapse?: (id: string) => void;
     onHoverChange: (key: string | null) => void;
   }
 
   let {
     group,
+    themeMode = 'light',
+    effectiveWidth,
+    effectiveHeight,
+    summaryText,
     isSelected,
     showResizeHandles,
     isConnectOrigin,
@@ -39,31 +54,69 @@
     onContextMenu,
     onResizeStart,
     onPortPointerDown,
+    onToggleCollapse,
     onHoverChange,
   }: Props = $props();
 
-  const theme = $derived(COLOR_THEMES[group.colorTheme] ?? COLOR_THEMES.indigo);
-  const isDashed = $derived(group.kind !== 'cluster');
+  const headerClipId = $props.id();
+  const displayW = $derived(effectiveWidth ?? group.width);
+  const displayH = $derived(effectiveHeight ?? group.height);
+  const effectiveBox = $derived<RectBox>({
+    id: group.id,
+    x: group.x,
+    y: group.y,
+    width: displayW,
+    height: displayH,
+  });
+  const isDark = $derived(themeMode === 'dark');
+  const lightTheme = $derived(COLOR_THEMES[group.colorTheme] ?? COLOR_THEMES.indigo);
+  const theme = $derived(getColorTheme(group.colorTheme, themeMode));
+  const surfaceBg = $derived(isDark ? '#1e2636' : '#ffffff');
+  const pillBg = $derived(isDark ? '#283347' : '#ffffff');
+  const mutedText = $derived(isDark ? '#e2e8f0' : '#64748b');
+  const selectionStroke = $derived(isDark ? '#818cf8' : '#4f46e5');
+  const connectStroke = $derived(isDark ? '#38bdf8' : '#0284c7');
+  const styleMeta = $derived(GROUP_STYLE_MAP[group.kind] ?? GROUP_STYLE_MAP.vpc);
+  const headerIconPaths = $derived(ICON_PATHS[styleMeta.iconKey] ?? ICON_PATHS.server);
   const paths = $derived(
     generateGroupSketchPaths(
-      group.width,
-      group.height,
+      displayW,
+      displayH,
       theme.groupFill,
       theme.groupStroke,
       group.seed,
-      isDashed
+      styleMeta.dashed,
+      group.stackCount,
+      styleMeta.strokeDash
     )
   );
+  const layoutTag = $derived(
+    !group.collapsed && group.layout && group.layout !== 'free'
+      ? group.layout === 'vstack'
+        ? 'V'
+        : group.layout === 'hstack'
+          ? 'H'
+          : 'Grid'
+      : ''
+  );
+  const reserveRight = $derived((onToggleCollapse ? 28 : 0) + (layoutTag ? 30 : 0));
+  const header = $derived(
+    getGroupHeaderLayout(displayW, group.label, group.meta, group.stackCount, reserveRight)
+  );
+  const badge = $derived(getStackBadgeLayout(displayW, group.stackCount));
+  const collapseBtnY = $derived(badge ? 14 : 10);
+  const collapseBtnX = $derived(displayW - 28);
   const corners = $derived<Array<{ corner: ResizeCorner; cx: number; cy: number; cursor: string }>>([
     { corner: 'nw', cx: 0, cy: 0, cursor: 'nwse-resize' },
-    { corner: 'ne', cx: group.width, cy: 0, cursor: 'nesw-resize' },
-    { corner: 'se', cx: group.width, cy: group.height, cursor: 'nwse-resize' },
-    { corner: 'sw', cx: 0, cy: group.height, cursor: 'nesw-resize' },
+    { corner: 'ne', cx: displayW, cy: 0, cursor: 'nesw-resize' },
+    { corner: 'se', cx: displayW, cy: displayH, cursor: 'nwse-resize' },
+    { corner: 'sw', cx: 0, cy: displayH, cursor: 'nesw-resize' },
   ]);
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <g
+  class="group-item"
   transform={`translate(${group.x}, ${group.y})`}
   onmouseenter={() => onHoverChange(`group:${group.id}`)}
   onmouseleave={() => onHoverChange(null)}
@@ -77,8 +130,8 @@
     <rect
       x={0}
       y={0}
-      width={group.width}
-      height={group.height}
+      width={displayW}
+      height={displayH}
       rx={14}
       fill="transparent"
       pointer-events="all"
@@ -96,32 +149,176 @@
       />
     {/each}
 
-    <text
-      x={12}
-      y={-8}
-      fill={theme.stroke}
-      font-size={14}
-      font-weight={600}
-      style="font-family: var(--font-sketch);"
-      class="select-none pointer-events-auto"
+    <rect
+      x={header.x}
+      y={header.y}
+      width={header.width}
+      height={header.height}
+      rx={7}
+      fill={surfaceBg}
+      fill-opacity={isDark ? 0.94 : 0.92}
+      stroke={theme.groupStroke}
+      stroke-opacity={isDark ? 0.78 : 0.35}
+      stroke-width={1}
+    />
+    <g
+      transform={`translate(${header.x + GROUP_HEADER_LAYOUT.paddingX}, ${header.y + (header.height - header.iconSize) / 2}) scale(${header.iconSize / 24})`}
+      fill="none"
+      stroke={theme.stroke}
+      stroke-width={2}
+      stroke-linecap="round"
+      stroke-linejoin="round"
     >
-      {group.label}
-      {#if group.meta}
-        <tspan
-          dx={8}
-          fill="#64748b"
-          font-size={11}
-          font-weight={400}
+      {#each headerIconPaths as d, i (i)}
+        <path {d} />
+      {/each}
+    </g>
+
+    <clipPath id={headerClipId}>
+      <rect x={header.textX} y={header.y} width={header.clipWidth} height={header.height} />
+    </clipPath>
+
+    <g clip-path={`url(#${headerClipId})`}>
+      <text
+        x={header.textX}
+        y={header.y + header.height / 2 + 0.5}
+        dominant-baseline="middle"
+        fill={theme.stroke}
+        font-size={13}
+        font-weight={600}
+        style="font-family: var(--font-sketch);"
+        class="select-none pointer-events-auto"
+      >
+        {group.label}
+        {#if group.meta}
+          <tspan
+            dx={6}
+            fill={mutedText}
+            font-size={10.5}
+            font-weight={400}
+            style="font-family: var(--font-mono);"
+          >
+            · {group.meta}
+          </tspan>
+        {/if}
+      </text>
+    </g>
+
+    {#if group.collapsed && summaryText}
+      <text
+        x={14}
+        y={Math.min(displayH - 14, 48)}
+        dominant-baseline="middle"
+        fill={mutedText}
+        font-size={10.5}
+        style="font-family: var(--font-mono);"
+        class="select-none pointer-events-none"
+      >
+        {summaryText}
+      </text>
+    {/if}
+
+    {#if layoutTag}
+      {@const tagW = layoutTag.length > 1 ? 30 : 18}
+      {@const tagX = (onToggleCollapse ? collapseBtnX - tagW - 5 : displayW - tagW - 10)}
+      <g transform={`translate(${tagX}, ${collapseBtnY})`} class="pointer-events-none">
+        <rect
+          x={0}
+          y={0}
+          width={tagW}
+          height={18}
+          rx={5}
+          fill={pillBg}
+          fill-opacity={0.92}
+          stroke={theme.groupStroke}
+          stroke-opacity={isDark ? 0.55 : 0.35}
+          stroke-width={1}
+        />
+        <text
+          x={tagW / 2}
+          y={9.5}
+          text-anchor="middle"
+          dominant-baseline="middle"
+          fill={theme.stroke}
+          font-size={9.5}
+          font-weight={600}
           style="font-family: var(--font-mono);"
+          class="select-none"
         >
-          · {group.meta}
-        </tspan>
-      {/if}
-    </text>
+          {layoutTag}
+        </text>
+      </g>
+    {/if}
+
+    {#if badge}
+      <g transform={`translate(${badge.x}, ${badge.y})`}>
+        <rect
+          x={0}
+          y={0}
+          width={badge.width}
+          height={badge.height}
+          rx={10}
+          fill={lightTheme.stroke}
+          stroke={surfaceBg}
+          stroke-width={1.5}
+        />
+        <text
+          x={badge.width / 2}
+          y={badge.height / 2 + 0.5}
+          text-anchor="middle"
+          dominant-baseline="middle"
+          fill="#ffffff"
+          font-size={11}
+          font-weight={700}
+          style="font-family: var(--font-mono);"
+          class="select-none"
+        >
+          {badge.label}
+        </text>
+      </g>
+    {/if}
   </g>
 
+  {#if onToggleCollapse}
+    <!-- svelte-ignore a11y_click_events_have_key_events -->
+    <g
+      role="button"
+      tabindex={-1}
+      aria-label={group.collapsed ? `Buka lipatan ${group.label}` : `Lipat container ${group.label}`}
+      transform={`translate(${collapseBtnX}, ${collapseBtnY})`}
+      class="cursor-pointer"
+      onpointerdown={(e) => e.stopPropagation()}
+      ondblclick={(e) => e.stopPropagation()}
+      onclick={(e) => {
+        e.stopPropagation();
+        onToggleCollapse(group.id);
+      }}
+    >
+      <title>{group.collapsed ? 'Buka lipatan container' : 'Lipat container'}</title>
+      <rect
+        x={0}
+        y={0}
+        width={18}
+        height={18}
+        rx={5}
+        fill={pillBg}
+        fill-opacity={0.95}
+        stroke={theme.groupStroke}
+        stroke-opacity={isDark ? 0.6 : 0.45}
+        stroke-width={1}
+      />
+      <line x1={5} y1={9} x2={13} y2={9} stroke={theme.stroke} stroke-width={1.7} stroke-linecap="round" />
+      {#if group.collapsed}
+        <line x1={9} y1={5} x2={9} y2={13} stroke={theme.stroke} stroke-width={1.7} stroke-linecap="round" />
+      {/if}
+    </g>
+  {/if}
+
   {#if group.locked}
-    <g transform={`translate(${group.width - 22}, 8)`} class="pointer-events-none opacity-60">
+    <g
+      transform={`translate(${onToggleCollapse ? collapseBtnX - (layoutTag ? 52 : 20) : displayW - 22}, ${collapseBtnY + 2})`}
+      class="pointer-events-none opacity-60"
+    >
       <Lock size={13} color={theme.stroke} />
     </g>
   {/if}
@@ -130,18 +327,18 @@
     <rect
       x={-4}
       y={-4}
-      width={group.width + 8}
-      height={group.height + 8}
+      width={displayW + 8}
+      height={displayH + 8}
       rx={16}
       fill="none"
-      stroke={isConnectOrigin ? '#0284c7' : '#4f46e5'}
+      stroke={isConnectOrigin ? connectStroke : selectionStroke}
       stroke-width={1.5}
       stroke-dasharray="5 4"
       class="pointer-events-none"
     />
   {/if}
 
-  {#if showResizeHandles}
+  {#if showResizeHandles && !group.collapsed}
     {#each corners as c (c.corner)}
       <rect
         x={c.cx - 5}
@@ -149,8 +346,8 @@
         width={10}
         height={10}
         rx={2.5}
-        fill="#ffffff"
-        stroke="#4f46e5"
+        fill={surfaceBg}
+        stroke={selectionStroke}
         stroke-width={2}
         style={`cursor: ${c.cursor};`}
         onpointerdown={(e) => onResizeStart(e, group, c.corner)}
@@ -160,18 +357,18 @@
 
   {#if showPorts}
     {#each ANCHOR_SIDES as side (side)}
-      {@const pt = getAnchorPoint({ x: 0, y: 0, width: group.width, height: group.height }, side)}
+      {@const pt = getAnchorPoint({ x: 0, y: 0, width: displayW, height: displayH }, side)}
       <g transform={`translate(${pt.x}, ${pt.y})`}>
         <circle
           r={10}
           fill="transparent"
           class="cursor-crosshair"
-          onpointerdown={(e) => onPortPointerDown(e, group.id, 'group', group, side)}
+          onpointerdown={(e) => onPortPointerDown(e, group.id, 'group', effectiveBox, side)}
         />
         <circle
           r={4.5}
-          fill="#ffffff"
-          stroke="#4f46e5"
+          fill={surfaceBg}
+          stroke={selectionStroke}
           stroke-width={2}
           class="pointer-events-none"
         />

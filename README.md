@@ -41,13 +41,16 @@ Rancang topologi multi-cloud (AWS, GCP, Azure, Kubernetes, dan komponen generik)
 ## Fitur Utama
 
 - **Tampilan Sketsa Ala Excalidraw (100% Offline-Ready)**: Dirender menggunakan [Rough.js](https://roughjs.com/) dengan font terbundel lokal (*Architects Daughter*, *JetBrains Mono*, *Plus Jakarta Sans*) sehingga tampil konsisten termasuk saat self-hosted offline di Docker.
-- **Katalog Komponen Multi-Cloud (48 Komponen + 4 Container + 2 Anotasi)**:
-  - **Container Grup Bersarang**: `VPC Network`, `Public Subnet`, `Private Subnet`, dan `K8s Cluster` — memindahkan VPC ikut memindahkan subnet & komponen di dalamnya.
+- **Katalog Komponen Multi-Cloud (52 Komponen + 8 Container + 2 Anotasi)**:
+  - **Container Grup Bersarang, Auto-Stack & Collapse (`stackCount`, `layout`, `collapsed`)**: `VPC Network`, `Public Subnet`, `Private Subnet`, `Availability Zone`, `K8s Cluster`, `K8s Namespace`, `Worker Node`, dan `K8s Pod Box` — mendukung penumpukan multi-lapis dengan header di dalam kotak, efek kartu bertumpuk (`×N`), mode susun otomatis (`Vertikal`/`Horizontal`/`Grid`), tombol lipat container, serta panel **Layers** untuk menavigasi & memindahkan induk (*reparent*) komponen.
+  - **Animasi Aliran Traffic (`animated`)**: aktifkan di Inspector konektor untuk titik-titik bergerak dari sumber ke tujuan (juga tersimpan di SVG ekspor; menghormati `prefers-reduced-motion` di editor).
+  - **Stensil Tersimpan**: tab **Stensil** di sidebar — simpan seleksi (beserta isi container & koneksi internalnya, misal *Pod + Sidecar*) ke browser, lalu klik atau seret untuk memakainya ulang.
+  - **Mode Gelap**: tombol bulan/matahari di header (mengikuti preferensi sistem; ekspor PNG/SVG tetap terang).
   - **Generik (10)**: Client / Web, Load Balancer, App Server, Database SQL, Redis Cache, Message Queue, Object Storage, CDN Edge, WAF / Firewall, DNS Resolver.
   - **AWS (15)**: EC2, Lambda, ECS, EKS, API Gateway, CloudFront, Route 53, S3, RDS, DynamoDB, ElastiCache, SQS, SNS, Kinesis Stream, Cognito.
   - **GCP (10)**: Cloud Run, Cloud Functions, GKE, Cloud Load Balancing, Cloud Armor, Cloud SQL, Memorystore, Cloud Storage, BigQuery, Pub/Sub.
   - **Azure (8)**: Azure VM, Azure Functions, Azure AKS, Front Door, Blob Storage, Cosmos DB, Azure SQL DB, Service Bus.
-  - **Kubernetes (5)**: K8s Ingress, K8s Service, K8s Pod, ConfigMap, Persistent Vol.
+  - **Kubernetes (9)**: K8s Ingress, K8s Service, K8s Deployment, K8s Pod, Container, ConfigMap, K8s Secret, HPA Autoscale, Persistent Vol.
   - **Anotasi**: Sticky Note & Teks Bebas multi-baris (`T`).
 - **Template Arsitektur Siap Pakai (5 Template)**:
   - `3-Tier Web App` (bawaan), `Microservices K8s`, `Serverless Cloud Pipeline`, `Event-Driven Streaming`, dan `Multi-Region Active-Active`.
@@ -150,7 +153,7 @@ Atau salin folder `skills/infra-sketch/` ke direktori `.agents/skills/` proyek A
 Skrip mandiri `skills/infra-sketch/scripts/infrasketch.mjs` (tanpa dependensi eksternal, cukup Node.js v18+) menyediakan perintah berikut:
 
 ```bash
-# Lihat katalog 48 komponen, 4 container, ikon, & tema warna
+# Lihat katalog 52 komponen, 8 container, ikon, & tema warna
 node skills/infra-sketch/scripts/infrasketch.mjs catalog --json
 
 # Ekspor salah satu template bawaan sebagai starter JSON
@@ -207,7 +210,7 @@ infra-sketch/
 │   └── release.yml                # Release CI: validasi SemVer, arsip dist, checksum, & GitHub Release
 ├── skills/infra-sketch/
 │   ├── SKILL.md                   # Instruksi Agent Skill (skema v2, aturan layout, alur kerja)
-│   ├── references/catalog.md      # Referensi lengkap 48 komponen, 4 container, 22 ikon, & 7 tema
+│   ├── references/catalog.md      # Referensi lengkap 52 komponen, 8 container, 26 ikon, & 7 tema
 │   └── scripts/infrasketch.mjs    # CLI mandiri tanpa dependensi untuk validasi & render SVG
 ├── Dockerfile                     # Multi-stage Docker (Bun builder + Nginx non-root port 5758)
 ├── index.html                     # Entry HTML
@@ -226,7 +229,7 @@ infra-sketch/
     │   ├── history.ts             # Reducer history murni dengan coalescing & deteksi no-op
     │   └── editor.svelte.ts       # Store Svelte 5 Runes ($state.raw dokumen, clipboard, aksi editor)
     ├── data/
-    │   ├── catalog.ts             # 7 tema warna, path ikon vektor, 4 container, & 48 komponen
+    │   ├── catalog.ts             # 7 tema warna, path ikon vektor, 8 container, & 52 komponen
     │   └── templates.ts           # 6 template arsitektur siap pakai
     ├── components/
     │   ├── Header.svelte          # Header 3-zona dengan dropdown template di atas kanvas

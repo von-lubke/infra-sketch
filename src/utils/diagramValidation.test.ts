@@ -84,4 +84,144 @@ describe('diagramValidation', () => {
     const fixed = validateDiagramJson(JSON.stringify(messyDoc), { autoFixContainment: true });
     expect(fixed.normalizedDoc?.nodes.find((n) => n.id === 'n1')?.parentId).toBe('g1');
   });
+
+  it('validates new K8s group kinds and stackCount ranges (1..99)', () => {
+    const validStacked = {
+      version: 2,
+      title: 'K8s Stacked',
+      groups: [
+        {
+          id: 'g-ns',
+          kind: 'k8s-namespace',
+          label: 'Namespace: prod',
+          meta: 'prod',
+          x: 40,
+          y: 40,
+          width: 400,
+          height: 300,
+          colorTheme: 'indigo',
+          seed: 1,
+        },
+        {
+          id: 'g-pod',
+          kind: 'k8s-pod-box',
+          label: 'API Pod',
+          meta: 'Deployment',
+          x: 68,
+          y: 96,
+          width: 260,
+          height: 180,
+          colorTheme: 'sky',
+          seed: 2,
+          stackCount: 3,
+          parentId: 'g-ns',
+        },
+      ],
+      nodes: [
+        {
+          id: 'n-ctr',
+          type: 'k8s-container',
+          provider: 'k8s',
+          label: 'app',
+          sublabel: 'v1.2',
+          iconKey: 'container',
+          x: 96,
+          y: 148,
+          width: 184,
+          height: 76,
+          colorTheme: 'sky',
+          seed: 3,
+          stackCount: 2,
+          parentId: 'g-pod',
+        },
+      ],
+      texts: [],
+      edges: [],
+    };
+    const okRes = validateDiagramJson(JSON.stringify(validStacked));
+    expect(okRes.ok).toBe(true);
+    expect(okRes.errors).toEqual([]);
+    expect(okRes.warnings).toEqual([]);
+
+    const invalidStack = {
+      version: 2,
+      title: 'Bad Stack',
+      groups: [
+        {
+          id: 'g1',
+          kind: 'k8s-node',
+          label: 'Worker',
+          meta: '',
+          x: 0,
+          y: 0,
+          width: 220,
+          height: 160,
+          colorTheme: 'amber',
+          stackCount: 0,
+        },
+      ],
+      nodes: [
+        {
+          id: 'n1',
+          type: 'k8s-deployment',
+          provider: 'k8s',
+          label: 'API',
+          sublabel: '',
+          iconKey: 'deployment',
+          x: 40,
+          y: 60,
+          width: 184,
+          height: 76,
+          colorTheme: 'indigo',
+          stackCount: 150,
+        },
+      ],
+      edges: [],
+    };
+    const badRes = validateDiagramJson(JSON.stringify(invalidStack));
+    expect(badRes.ok).toBe(false);
+    expect(badRes.errors.filter((e) => e.code === 'INVALID_STACK_COUNT')).toHaveLength(2);
+
+    const invalidGroupProps = {
+      version: 2,
+      title: 'Bad Group Layout',
+      groups: [
+        {
+          id: 'g1',
+          kind: 'k8s-pod-box',
+          label: 'Pod',
+          meta: '',
+          x: 0,
+          y: 0,
+          width: 220,
+          height: 160,
+          colorTheme: 'sky',
+          layout: 'diagonal',
+          collapsed: 'yes',
+        },
+      ],
+      nodes: [],
+      edges: [],
+    };
+    const badGroupRes = validateDiagramJson(JSON.stringify(invalidGroupProps));
+    expect(badGroupRes.ok).toBe(false);
+    const codes = new Set(badGroupRes.errors.map((e) => e.code));
+    expect(codes.has('INVALID_GROUP_LAYOUT')).toBe(true);
+    expect(codes.has('INVALID_GROUP_COLLAPSED')).toBe(true);
+  });
+
+  it('rejects non-boolean edge animated flag', () => {
+    const doc = {
+      version: 2,
+      title: 'Bad Animated',
+      groups: [],
+      nodes: [
+        { id: 'a', type: 'server', provider: 'generic', label: 'A', x: 0, y: 0, width: 160, height: 72, colorTheme: 'slate' },
+        { id: 'b', type: 'server', provider: 'generic', label: 'B', x: 300, y: 0, width: 160, height: 72, colorTheme: 'slate' },
+      ],
+      edges: [{ id: 'e1', sourceId: 'a', targetId: 'b', animated: 'yes' }],
+    };
+    const res = validateDiagramJson(JSON.stringify(doc));
+    expect(res.errors.some((e) => e.code === 'INVALID_EDGE_ANIMATED')).toBe(true);
+  });
 });

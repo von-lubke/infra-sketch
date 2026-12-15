@@ -64,7 +64,7 @@
 
 <svelte:window onkeydown={editor.handleGlobalKeyDown} onbeforeunload={flushSave} />
 
-<div class="h-screen w-screen flex flex-col overflow-hidden bg-slate-50 text-slate-900">
+<div class="h-screen w-screen flex flex-col overflow-hidden bg-slate-50 dark:bg-[#131924] text-slate-900">
   <Header
     title={editor.doc.title}
     libraryRecords={editor.libraryRecords}
@@ -79,15 +79,30 @@
     onExportJson={editor.exportJson}
     onOpenExportModal={() => (editor.exportModalOpen = true)}
     hasElements={editor.hasElements}
+    theme={editor.theme}
+    onToggleTheme={editor.toggleTheme}
   />
 
   <div class="relative z-0 flex-1 flex min-h-0 overflow-hidden">
     <CatalogSidebar
       collapsed={editor.sidebarCollapsed}
+      doc={editor.doc}
+      selection={editor.selection}
       onToggleCollapse={editor.toggleSidebar}
       onQuickAddNode={editor.quickAddNode}
       onQuickAddGroup={editor.quickAddGroup}
       onQuickAddText={editor.quickAddText}
+      onSelectLayerItem={editor.selectLayerItem}
+      onFocusLayerItem={editor.focusElement}
+      onToggleGroupCollapse={editor.toggleGroupCollapse}
+      onToggleItemLock={editor.toggleItemLock}
+      onReparentItem={editor.reparentItem}
+      stencils={editor.stencils}
+      onSaveStencil={editor.saveSelectionAsStencil}
+      onInsertStencil={editor.insertStencil}
+      onRenameStencil={editor.renameStencil}
+      onDeleteStencil={editor.deleteStencil}
+      themeMode={editor.theme}
     />
 
     <Canvas
@@ -116,17 +131,19 @@
       onUpdateGroupLabel={(id, label) => editor.updateGroup(id, { label })}
       onUpdateEdgeLabel={(id, label) => editor.updateEdge(id, { label })}
       onUpdateTextContent={(id, text) => editor.updateText(id, { text })}
+      onToggleGroupCollapse={editor.toggleGroupCollapse}
       onCreateEdge={editor.createEdge}
       onReconnectEdge={editor.reconnectEdge}
       onDeleteSelected={editor.deleteSelected}
       onClearCanvas={editor.clearCanvas}
-      onFitToView={() => editor.fitToView(editor.doc)}
+      onFitToView={() => editor.fitToView(editor.doc, { animate: true })}
       onLoadStarterTemplate={editor.loadStarterTemplateById}
       onOpenShortcutHelp={() => (editor.shortcutHelpOpen = true)}
       onOpenContextMenu={(menu) => (editor.contextMenu = menu)}
       inlineEditRequest={editor.inlineEditRequest}
       onImportFile={editor.importFile}
       onContainerRef={editor.setCanvasContainer}
+      themeMode={editor.theme}
     />
 
     <InspectorPanel
@@ -138,10 +155,17 @@
       hasCopiedStyle={Boolean(editor.copiedStyle)}
       isSelectionLocked={editor.isSelectionLocked}
       movableSelectionCount={editor.movableSelectionCount}
+      groups={editor.doc.groups}
+      selectedGroupHasChildren={editor.selectedGroupHasChildren}
+      selectedGroupSummary={editor.selectedGroupSummary}
       onUpdateNode={editor.updateNode}
       onUpdateGroup={editor.updateGroup}
       onUpdateEdge={editor.updateEdge}
       onUpdateText={editor.updateText}
+      onSetGroupLayout={editor.setGroupLayout}
+      onToggleGroupCollapse={editor.toggleGroupCollapse}
+      onReparentItem={editor.reparentItem}
+      onFitGroupToChildren={editor.fitGroupToChildren}
       onBulkSetColor={editor.bulkSetColor}
       onReorder={editor.reorder}
       onAlign={editor.alignSelected}
@@ -152,6 +176,7 @@
       onDuplicateSelected={editor.duplicateSelected}
       onDeleteSelected={editor.deleteSelected}
       onClose={() => editor.setSelection([])}
+      themeMode={editor.theme}
     />
   </div>
 
@@ -210,7 +235,7 @@
     onSendBack={() => editor.reorder('back')}
     onToggleLock={editor.toggleLock}
     onSelectAll={editor.selectAll}
-    onFitToView={() => editor.fitToView(editor.doc)}
+    onFitToView={() => editor.fitToView(editor.doc, { animate: true })}
     onDelete={editor.deleteSelected}
   />
 

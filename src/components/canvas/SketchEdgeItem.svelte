@@ -1,13 +1,15 @@
 <svelte:options namespace="svg" />
 
 <script lang="ts">
-  import { COLOR_THEMES } from '../../data/catalog';
+  import { getColorTheme } from '../../data/catalog';
+  import type { ThemeMode } from '../../stores/theme';
   import type { InfraEdge } from '../../types/diagram';
   import { computeEdgeGeometry, type Point, type RectBox } from '../../utils/geometry';
   import { generateEdgeSketchPaths } from '../../utils/roughSvg';
 
   interface Props {
     edge: InfraEdge;
+    themeMode?: ThemeMode;
     sourceBox: RectBox;
     targetBox: RectBox;
     isSelected: boolean;
@@ -20,6 +22,7 @@
 
   let {
     edge,
+    themeMode = 'light',
     sourceBox,
     targetBox,
     isSelected,
@@ -30,8 +33,10 @@
     onReconnectStart,
   }: Props = $props();
 
-  const theme = $derived(COLOR_THEMES[edge.colorTheme] ?? COLOR_THEMES.slate);
-  const strokeColor = $derived(isSelected ? '#4f46e5' : theme.stroke);
+  const isDark = $derived(themeMode === 'dark');
+  const theme = $derived(getColorTheme(edge.colorTheme, themeMode));
+  const selectionStroke = $derived(isDark ? '#818cf8' : '#4f46e5');
+  const strokeColor = $derived(isSelected ? selectionStroke : theme.stroke);
   const geom = $derived(
     computeEdgeGeometry(
       {
@@ -63,7 +68,7 @@
   onpointerdown={(e) => onSelect(e, edge)}
   ondblclick={(e) => onDoubleClick(e, edge, geom.midpoint)}
   oncontextmenu={(e) => onContextMenu(e, 'edge', edge.id)}
-  class="cursor-pointer group"
+  class="cursor-pointer group edge-item"
 >
   <path d={geom.svgPath} fill="none" stroke="transparent" stroke-width={18} />
 
@@ -89,6 +94,18 @@
     />
   {/each}
 
+  {#if edge.animated}
+    <path
+      d={geom.svgPath}
+      fill="none"
+      stroke={strokeColor}
+      stroke-width={3.4}
+      stroke-linecap="round"
+      stroke-dasharray="0.1 15"
+      class="edge-flow pointer-events-none"
+    />
+  {/if}
+
   {#if edge.label.trim()}
     <g transform={`translate(${geom.midpoint.x}, ${geom.midpoint.y})`}>
       <rect
@@ -97,17 +114,17 @@
         width={labelWidth}
         height={22}
         rx={5}
-        fill="#ffffff"
-        fill-opacity={0.94}
-        stroke={isSelected ? '#4f46e5' : '#e2e8f0'}
-        stroke-width={isSelected ? 1.2 : 0.8}
+        fill={isDark ? '#1e2636' : '#ffffff'}
+        fill-opacity={0.96}
+        stroke={isSelected ? selectionStroke : isDark ? '#64748b' : '#e2e8f0'}
+        stroke-width={isSelected ? 1.25 : 1}
       />
       <text
         x={0}
         y={1}
         text-anchor="middle"
         dominant-baseline="middle"
-        fill={isSelected ? '#312e81' : '#1e293b'}
+        fill={isSelected ? (isDark ? '#e0e7ff' : '#312e81') : isDark ? '#ffffff' : '#1e293b'}
         font-size={12.5}
         style="font-family: var(--font-sketch);"
         class="select-none"
@@ -122,8 +139,8 @@
       cx={geom.start.x}
       cy={geom.start.y}
       r={6}
-      fill="#ffffff"
-      stroke="#4f46e5"
+      fill={isDark ? '#1e2636' : '#ffffff'}
+      stroke={selectionStroke}
       stroke-width={2}
       class="cursor-grab"
       onpointerdown={(e) => onReconnectStart(e, edge, 'source')}
@@ -132,8 +149,8 @@
       cx={geom.end.x}
       cy={geom.end.y}
       r={6}
-      fill="#ffffff"
-      stroke="#4f46e5"
+      fill={isDark ? '#1e2636' : '#ffffff'}
+      stroke={selectionStroke}
       stroke-width={2}
       class="cursor-grab"
       onpointerdown={(e) => onReconnectStart(e, edge, 'target')}

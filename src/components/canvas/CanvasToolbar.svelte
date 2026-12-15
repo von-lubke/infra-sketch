@@ -123,7 +123,7 @@
 >
   <div
     bind:this={toolbarScrollEl}
-    class="flex items-center gap-1 bg-white border border-slate-200 rounded-xl px-1.5 py-1.5 shadow-sm overflow-x-auto"
+    class="flex items-center gap-1 bg-white border border-slate-200 rounded-xl px-1.5 py-1.5 shadow-sm overflow-x-auto touch-pan-x"
   >
     <button
       type="button"

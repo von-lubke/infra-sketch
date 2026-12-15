@@ -3,6 +3,7 @@ import { act, render } from '@testing-library/svelte';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { ARCHITECTURE_TEMPLATES } from '../data/templates';
 import CatalogSidebar from './CatalogSidebar.svelte';
 
 const pkg = JSON.parse(
@@ -207,5 +208,63 @@ describe('CatalogSidebar', () => {
     expect(footer?.querySelector('img')).toBeNull();
     expect(footer?.textContent).toContain('InfraSketch');
     expect(footer?.textContent).toContain(`v${pkg.version}`);
+  });
+
+  it('switches to Layers tree panel, displays nested hierarchy, and triggers select/collapse/lock callbacks', async () => {
+    const doc = ARCHITECTURE_TEMPLATES[1].build(); // microservices-k8s
+    const onSelectLayerItem = vi.fn();
+    const onFocusLayerItem = vi.fn();
+    const onToggleGroupCollapse = vi.fn();
+    const onToggleItemLock = vi.fn();
+    const onReparentItem = vi.fn();
+
+    const { container } = render(CatalogSidebar, {
+      props: {
+        collapsed: false,
+        doc,
+        selection: [],
+        onToggleCollapse: vi.fn(),
+        onQuickAddNode: vi.fn(),
+        onQuickAddGroup: vi.fn(),
+        onQuickAddText: vi.fn(),
+        onSelectLayerItem,
+        onFocusLayerItem,
+        onToggleGroupCollapse,
+        onToggleItemLock,
+        onReparentItem,
+      },
+    });
+
+    const layersBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Layers')
+    ) as HTMLButtonElement | undefined;
+    expect(layersBtn).toBeDefined();
+
+    await act(() => {
+      layersBtn?.click();
+    });
+
+    expect(container.textContent).toContain('GKE Production Cluster');
+    expect(container.textContent).toContain('Namespace: commerce');
+    expect(container.textContent).toContain('Order Pod');
+    expect(container.textContent).toContain('order-api');
+
+    const collapseOrderPodBtn = container.querySelector(
+      'button[aria-label="Lipat Order Pod"]'
+    ) as HTMLButtonElement | null;
+    expect(collapseOrderPodBtn).not.toBeNull();
+    await act(() => {
+      collapseOrderPodBtn?.click();
+    });
+    expect(onToggleGroupCollapse).toHaveBeenCalledWith('grp-order-pod');
+
+    const lockAuthBtn = container.querySelector(
+      'button[aria-label="Kunci Auth Service"]'
+    ) as HTMLButtonElement | null;
+    expect(lockAuthBtn).not.toBeNull();
+    await act(() => {
+      lockAuthBtn?.click();
+    });
+    expect(onToggleItemLock).toHaveBeenCalledWith('node', 'ms-auth');
   });
 });

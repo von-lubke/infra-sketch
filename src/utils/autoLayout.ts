@@ -16,6 +16,7 @@ import type {
   EdgeRouting,
   EndpointKind,
   GroupKind,
+  GroupLayoutMode,
   InfraEdge,
   InfraGroup,
   InfraNode,
@@ -26,11 +27,14 @@ import {
   VALID_ANCHORS,
   VALID_ARROWS,
   VALID_GROUP_KINDS,
+  VALID_GROUP_LAYOUTS,
   VALID_PROVIDERS,
   VALID_ROUTINGS,
   VALID_THEMES,
 } from './diagramCodec';
+import { sortGroupsRespectingNesting } from './diagramOps';
 import { pickBestAnchorPair, resolveEdgeEndpoint } from './geometry';
+import { normalizeStackCount } from './roughSvg';
 
 export type LayoutDirection = 'LR' | 'TB';
 
@@ -63,6 +67,7 @@ const TERMINAL_DATA_TYPES = new Set([
   'storage',
   'k8s-pvc',
   'k8s-config',
+  'k8s-secret',
   'aws-s3',
   'aws-rds',
   'aws-dynamodb',
@@ -397,12 +402,61 @@ export function autoLayoutDiagram(
       }
     }
 
-    // 6. Assign local coordinates per layer with safe gap >= 80px along flow, >= 40px across
+    // 6. Assign local coordinates per layer with safe gap >= 80px along flow, >= 44px across
     const placed: RelBox[] = [];
     const primaryGap = 80;
-    const crossGap = direction === 'LR' ? 40 : 60;
+    const crossGap = direction === 'LR' ? 44 : 60;
+    const scopeGroup = scopeKey === ROOT_KEY ? undefined : groupMap.get(scopeKey);
+    const explicitLayout = scopeGroup?.layout;
 
-    if (items.length > 0) {
+    if (items.length > 0 && explicitLayout && explicitLayout !== 'free') {
+      const stackGap = 24;
+      const ordered = [...items].sort((a, b) => a.id.localeCompare(b.id));
+      if (explicitLayout === 'vstack') {
+        let curY = 0;
+        for (const it of ordered) {
+          placed.push({ kind: it.kind, id: it.id, x: 0, y: curY, width: it.width, height: it.height });
+          curY = ceilGrid(curY + it.height + stackGap, grid);
+        }
+      } else if (explicitLayout === 'hstack') {
+        let curX = 0;
+        for (const it of ordered) {
+          placed.push({ kind: it.kind, id: it.id, x: curX, y: 0, width: it.width, height: it.height });
+          curX = ceilGrid(curX + it.width + stackGap, grid);
+        }
+      } else {
+        const cols = Math.max(2, Math.ceil(Math.sqrt(ordered.length)));
+        const colW: number[] = new Array(cols).fill(0);
+        const rows = Math.ceil(ordered.length / cols);
+        const rowH: number[] = new Array(rows).fill(0);
+        ordered.forEach((it, i) => {
+          colW[i % cols] = Math.max(colW[i % cols], it.width);
+          rowH[Math.floor(i / cols)] = Math.max(rowH[Math.floor(i / cols)], it.height);
+        });
+        const colX: number[] = [];
+        let cx = 0;
+        for (let c = 0; c < cols; c++) {
+          colX.push(cx);
+          cx = ceilGrid(cx + colW[c] + stackGap, grid);
+        }
+        const rowY: number[] = [];
+        let cy = 0;
+        for (let r = 0; r < rows; r++) {
+          rowY.push(cy);
+          cy = ceilGrid(cy + rowH[r] + stackGap, grid);
+        }
+        ordered.forEach((it, i) => {
+          placed.push({
+            kind: it.kind,
+            id: it.id,
+            x: colX[i % cols],
+            y: rowY[Math.floor(i / cols)],
+            width: it.width,
+            height: it.height,
+          });
+        });
+      }
+    } else if (items.length > 0) {
       if (direction === 'LR') {
         const colHeights = rankKeys.map((r) => {
           const list = layers.get(r)!;
@@ -496,11 +550,11 @@ export function autoLayoutDiagram(
       };
     }
 
-    // Subgroup labels render at y - 8, so nested groups need >= 48px top padding
+    // Interior group header pills span y + 8..32, and stacked children show a badge at y - 10
     const hasChildGroups = directGroups.length > 0;
-    const padTop = hasChildGroups ? 60 : 40;
-    const padSide = 40;
-    const padBottom = 40;
+    const padTop = hasChildGroups ? 58 : 52;
+    const padSide = 44;
+    const padBottom = 44;
 
     const shifted = placed.map((p) => ({
       ...p,
@@ -543,10 +597,12 @@ export function autoLayoutDiagram(
 
   propagate(ROOT_KEY, 0, 0);
 
-  const nextGroups: InfraGroup[] = doc.groups.map((g) => {
-    const pos = absGroupPos.get(g.id);
-    return pos ? { ...g, ...pos } : g;
-  });
+  const nextGroups: InfraGroup[] = sortGroupsRespectingNesting(
+    doc.groups.map((g) => {
+      const pos = absGroupPos.get(g.id);
+      return pos ? { ...g, ...pos } : g;
+    })
+  );
 
   const nextNodes: InfraNode[] = doc.nodes.map((n) => {
     const pos = absNodePos.get(n.id);
@@ -632,6 +688,12 @@ export function hydrateAndLayoutSemanticSpec(
       ? (g.kind as GroupKind)
       : 'vpc';
     const def = catalogGrpByKind.get(kind);
+    const stackCount = normalizeStackCount(typeof g.stackCount === 'number' ? g.stackCount : undefined);
+    const layout =
+      VALID_GROUP_LAYOUTS.has(g.layout as GroupLayoutMode) && g.layout !== 'free'
+        ? (g.layout as GroupLayoutMode)
+        : undefined;
+    const collapsed = g.collapsed === true ? true : undefined;
     return {
       id: typeof g.id === 'string' && g.id.trim() ? g.id.trim() : `grp-${idx + 1}`,
       kind,
@@ -651,6 +713,9 @@ export function hydrateAndLayoutSemanticSpec(
         ? (g.colorTheme as ColorTheme)
         : (def?.colorTheme ?? 'indigo'),
       seed: typeof g.seed === 'number' && Number.isFinite(g.seed) ? g.seed : seedCounter++,
+      ...(stackCount > 1 ? { stackCount } : {}),
+      ...(layout ? { layout } : {}),
+      ...(collapsed ? { collapsed } : {}),
       parentId: typeof g.parentId === 'string' && g.parentId.trim() ? g.parentId.trim() : undefined,
       locked: Boolean(g.locked),
     };
@@ -671,6 +736,7 @@ export function hydrateAndLayoutSemanticSpec(
     const colorTheme: ColorTheme = VALID_THEMES.has(n.colorTheme as ColorTheme)
       ? (n.colorTheme as ColorTheme)
       : (comp?.colorTheme ?? 'slate');
+    const stackCount = normalizeStackCount(typeof n.stackCount === 'number' ? n.stackCount : undefined);
 
     return {
       id: typeof n.id === 'string' && n.id.trim() ? n.id.trim() : `node-${idx + 1}`,
@@ -691,6 +757,7 @@ export function hydrateAndLayoutSemanticSpec(
           : DEFAULT_NODE_HEIGHT,
       colorTheme,
       seed: typeof n.seed === 'number' && Number.isFinite(n.seed) ? n.seed : seedCounter++,
+      ...(stackCount > 1 ? { stackCount } : {}),
       parentId: typeof n.parentId === 'string' && n.parentId.trim() ? n.parentId.trim() : undefined,
       locked: Boolean(n.locked),
     };
@@ -763,6 +830,7 @@ export function hydrateAndLayoutSemanticSpec(
           ? (e.colorTheme as ColorTheme)
           : 'slate',
         seed: typeof e.seed === 'number' && Number.isFinite(e.seed) ? e.seed : seedCounter++,
+        ...(e.animated === true ? { animated: true } : {}),
       };
     })
     .filter((e): e is InfraEdge => e !== null);

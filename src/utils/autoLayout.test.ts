@@ -65,4 +65,36 @@ describe('autoLayout', () => {
     expect(val.errors).toEqual([]);
     expect(val.warnings).toEqual([]);
   });
+
+  it('lays out 4-level nested Kubernetes hierarchies cleanly with stackCount preserved', () => {
+    const semanticK8s = {
+      title: '4-Level K8s Stack',
+      groups: [
+        { id: 'g-cluster', kind: 'cluster', label: 'EKS Cluster', meta: '1.31' },
+        { id: 'g-ns', kind: 'k8s-namespace', label: 'Namespace: billing', meta: 'prod', parentId: 'g-cluster' },
+        { id: 'g-node', kind: 'k8s-node', label: 'Worker Node', meta: 'c6i.large', stackCount: 3, parentId: 'g-ns' },
+        { id: 'g-pod', kind: 'k8s-pod-box', label: 'Billing Pod', meta: 'Deployment', stackCount: 4, parentId: 'g-node' },
+      ],
+      nodes: [
+        { id: 'n-ing', type: 'k8s-ingress', label: 'Ingress', parentId: 'g-ns' },
+        { id: 'n-app', type: 'k8s-container', label: 'billing-api', parentId: 'g-pod' },
+        { id: 'n-sidecar', type: 'k8s-container', label: 'envoy-proxy', parentId: 'g-pod' },
+        { id: 'n-db', type: 'aws-rds', label: 'Billing DB' },
+      ],
+      edges: [
+        { id: 'e1', sourceId: 'n-ing', targetId: 'g-pod', targetKind: 'group', label: 'HTTP' },
+        { id: 'e2', sourceId: 'n-app', targetId: 'n-db', label: 'SQL' },
+      ],
+    };
+
+    const res = hydrateAndLayoutSemanticSpec(semanticK8s, { direction: 'LR' });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    expect(res.doc.groups.find((g) => g.id === 'g-pod')?.stackCount).toBe(4);
+    const val = validateDiagramJson(JSON.stringify(res.doc));
+    expect(val.ok).toBe(true);
+    expect(val.errors).toEqual([]);
+    expect(val.warnings).toEqual([]);
+  });
 });

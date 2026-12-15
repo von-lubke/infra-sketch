@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @theme {
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-sketch: "Architects Daughter", "Comic Sans MS", cursive, sans-serif;
@@ -14,6 +16,7 @@
     width: 100%;
     margin: 0;
     padding: 0;
+    overscroll-behavior: none;
     font-family: var(--font-sans);
     background-color: #f8fafc;
     color: #0f172a;
@@ -38,4 +41,151 @@
 
 .scrollbar-none::-webkit-scrollbar {
   display: none;
+}
+
+/* Animated traffic-flow dots on edges */
+@keyframes edge-flow-dash {
+  to {
+    stroke-dashoffset: -15.1;
+  }
+}
+
+.edge-flow {
+  animation: edge-flow-dash 0.9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .edge-flow {
+    animation: none;
+  }
+}
+
+/* ---------- Canvas helpers ---------- */
+:root {
+  --canvas-dot: #cbd5e1;
+}
+
+/* ---------- Dark mode: crisp high-contrast dark slate with vivid highlights ---------- */
+.dark {
+  --canvas-dot: #415170;
+  --color-slate-50: #273246;
+  --color-slate-100: #313e56;
+  --color-slate-200: #465675;
+  --color-slate-300: #697ea3;
+  --color-slate-400: #b3c1d6;
+  --color-slate-500: #cbd5e1;
+  --color-slate-600: #e2e8f0;
+  --color-slate-700: #f1f5f9;
+  --color-slate-800: #f8fafc;
+  --color-slate-900: #ffffff;
+  --color-indigo-50: #39428c;
+  --color-indigo-100: #4550a8;
+  --color-indigo-200: #5b67c4;
+  --color-indigo-300: #7c87e0;
+  --color-indigo-400: #818cf8;
+  --color-indigo-700: #ffffff;
+  --color-indigo-800: #ffffff;
+  --color-indigo-900: #ffffff;
+  --color-amber-50: #473414;
+  --color-amber-100: #d97706;
+  --color-amber-200: #b45309;
+  --color-amber-300: #d97706;
+  --color-amber-400: #fbbf24;
+  --color-amber-600: #fbbf24;
+  --color-amber-700: #ffffff;
+  --color-amber-800: #fef3c7;
+  --color-rose-50: #522030;
+  --color-rose-100: #6b293f;
+  --color-rose-200: #9f3656;
+  --color-rose-400: #fb7185;
+  --color-rose-700: #ffe4e6;
+  --color-rose-800: #fff1f2;
+}
+
+.dark html,
+html.dark,
+.dark body,
+.dark #root {
+  background-color: #131924;
+  color: #f8fafc;
+}
+
+@layer utilities {
+  /* Keep selector specificity aligned with Tailwind utilities so hover/focus states still win cleanly */
+  :where(.dark) .bg-white {
+    background-color: #1e2636;
+  }
+
+  :where(.dark) .bg-white\/95 {
+    background-color: rgba(34, 43, 62, 0.97);
+  }
+
+  :where(.dark) .focus\:bg-white:focus {
+    background-color: #2f3b52;
+  }
+
+  /* Sidebar catalog cards & sticky/text buttons stand out cleanly on the #1e2636 rail */
+  :where(.dark) aside .bg-white {
+    background-color: #283347;
+  }
+
+  /* Segmented control trays & active pills (Katalog/Layers/Stensil, provider tabs, inspector toggles) */
+  :where(.dark) .bg-slate-100:has([role="tab"]),
+  :where(.dark) .bg-slate-100:has([aria-pressed]),
+  :where(.dark) .bg-slate-100:has(.shadow-xs) {
+    background-color: #141b27;
+    --color-slate-100: #141b27;
+  }
+
+  :where(.dark) .bg-white.shadow-xs {
+    background-color: #425372;
+    color: #ffffff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4), inset 0 0 0 1px rgba(148, 163, 184, 0.35);
+  }
+
+  /* Active tool buttons on toolbars stand out vividly */
+  :where(.dark) .bg-indigo-50.text-indigo-700 {
+    background-color: #4f46e5;
+    color: #ffffff;
+  }
+
+  /* Floating canvas toolbars, modal surfaces & toast pills */
+  :where(.dark) .bg-slate-900 {
+    background-color: #2b374e;
+    border-color: #55688a;
+  }
+
+  :where(.dark) .bg-slate-900\/40,
+  :where(.dark) .bg-slate-900\/35 {
+    background-color: rgba(8, 12, 22, 0.65);
+  }
+
+  /* Brighten indigo/rose text & rings while keeping bg-indigo-600 / bg-rose-600 solid buttons vivid */
+  :where(.dark) .text-indigo-600 {
+    color: #a5b4fc;
+  }
+
+  :where(.dark) .ring-indigo-600 {
+    --tw-ring-color: #818cf8;
+  }
+
+  :where(.dark) .text-rose-600 {
+    color: #fda4af;
+  }
+
+  /* Make disabled toolbar buttons muted yet visible instead of disappearing */
+  :where(.dark) .disabled\:text-slate-300:disabled {
+    color: #6b7d9e;
+  }
+
+  :where(.dark) .disabled\:bg-slate-300:disabled {
+    background-color: #3b4a66;
+    color: #cbd5e1;
+  }
+}
+
+.dark input,
+.dark select,
+.dark textarea {
+  color-scheme: dark;
 }

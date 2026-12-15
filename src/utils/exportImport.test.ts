@@ -85,4 +85,58 @@ describe('exportImport', () => {
     expect(res).not.toBeNull();
     expect(extractDiagramJsonFromSvg(res!.svg)).toBeNull();
   });
+
+  it('renders stack badges and preserves stackCount & new group kinds across SVG metadata round-trip', () => {
+    const doc = ARCHITECTURE_TEMPLATES[1].build(); // microservices-k8s
+    const res = buildDiagramSvgString(doc, { background: 'white', padding: 24, selectionOnly: false });
+    expect(res).not.toBeNull();
+    expect(res!.svg).toContain('×3');
+    expect(res!.svg).toContain('×4');
+    expect(res!.svg).toContain('×2');
+
+    const extracted = extractDiagramJsonFromSvg(res!.svg);
+    expect(extracted).not.toBeNull();
+    const reparsed = parseAndValidateDiagramJson(extracted!);
+    expect(reparsed.ok).toBe(true);
+    if (reparsed.ok) {
+      expect(reparsed.doc.groups.some((g) => g.kind === 'k8s-namespace')).toBe(true);
+      expect(reparsed.doc.groups.find((g) => g.id === 'grp-order-pod')?.stackCount).toBe(4);
+      expect(reparsed.doc.groups.find((g) => g.id === 'grp-order-pod')?.layout).toBe('hstack');
+      expect(reparsed.doc.nodes.find((n) => n.id === 'ms-auth')?.stackCount).toBe(3);
+    }
+
+    // Collapsed container renders summary, hides children in SVG, and preserves collapsed flag in metadata
+    const collapsedDoc = ARCHITECTURE_TEMPLATES[1].build();
+    collapsedDoc.groups = collapsedDoc.groups.map((g) =>
+      g.id === 'grp-order-pod' ? { ...g, collapsed: true } : g
+    );
+    const collapsedSvg = buildDiagramSvgString(collapsedDoc, {
+      background: 'white',
+      padding: 24,
+      selectionOnly: false,
+    });
+    expect(collapsedSvg).not.toBeNull();
+    expect(collapsedSvg!.svg).toContain('2 komponen');
+    expect(collapsedSvg!.svg).not.toContain('>order-api<');
+    const extractedCollapsed = extractDiagramJsonFromSvg(collapsedSvg!.svg);
+    const reparsedCollapsed = parseAndValidateDiagramJson(extractedCollapsed!);
+    expect(reparsedCollapsed.ok).toBe(true);
+    if (reparsedCollapsed.ok) {
+      expect(reparsedCollapsed.doc.groups.find((g) => g.id === 'grp-order-pod')?.collapsed).toBe(true);
+    }
+  });
+
+  it('animates flagged edges in SVG export and preserves the flag through metadata', () => {
+    const doc = ARCHITECTURE_TEMPLATES[1].build();
+    expect(doc.edges.filter((e) => e.animated)).toHaveLength(2);
+    const res = buildDiagramSvgString(doc, { background: 'white', padding: 24, selectionOnly: false });
+    expect(res).not.toBeNull();
+    expect(res!.svg.match(/attributeName="stroke-dashoffset"/g)).toHaveLength(2);
+
+    const reparsed = parseAndValidateDiagramJson(extractDiagramJsonFromSvg(res!.svg)!);
+    expect(reparsed.ok).toBe(true);
+    if (reparsed.ok) {
+      expect(reparsed.doc.edges.filter((e) => e.animated).map((e) => e.id).sort()).toEqual(['ms-e5', 'ms-e6']);
+    }
+  });
 });

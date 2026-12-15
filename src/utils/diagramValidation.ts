@@ -7,6 +7,7 @@ import type {
   EdgeRouting,
   EndpointKind,
   GroupKind,
+  GroupLayoutMode,
   Provider,
 } from '../types/diagram';
 import {
@@ -14,6 +15,7 @@ import {
   VALID_ANCHORS,
   VALID_ARROWS,
   VALID_GROUP_KINDS,
+  VALID_GROUP_LAYOUTS,
   VALID_PROVIDERS,
   VALID_ROUTINGS,
   VALID_THEMES,
@@ -181,6 +183,30 @@ function checkColorTheme(
   }
 }
 
+function checkStackCount(
+  raw: Record<string, unknown>,
+  kind: 'group' | 'node',
+  id: string,
+  errors: ValidationIssue[]
+): void {
+  if (raw.stackCount === undefined) return;
+  if (
+    typeof raw.stackCount !== 'number' ||
+    !Number.isFinite(raw.stackCount) ||
+    !Number.isInteger(raw.stackCount) ||
+    raw.stackCount < 1 ||
+    raw.stackCount > 99
+  ) {
+    errors.push({
+      severity: 'error',
+      code: 'INVALID_STACK_COUNT',
+      message: `${kind} "${id}" has invalid stackCount "${String(raw.stackCount)}". Expected an integer between 1 and 99.`,
+      elementKind: kind,
+      elementId: id,
+    });
+  }
+}
+
 export function validateDiagramJson(
   rawText: string,
   options: { autoFixContainment?: boolean } = {}
@@ -289,6 +315,25 @@ export function validateDiagramJson(
       });
     }
     checkColorTheme(entry, 'group', id, errors);
+    checkStackCount(entry, 'group', id, errors);
+    if (entry.layout !== undefined && !VALID_GROUP_LAYOUTS.has(entry.layout as GroupLayoutMode)) {
+      errors.push({
+        severity: 'error',
+        code: 'INVALID_GROUP_LAYOUT',
+        message: `group "${id}" has invalid layout "${String(entry.layout)}". Valid layouts: ${[...VALID_GROUP_LAYOUTS].join(', ')}.`,
+        elementKind: 'group',
+        elementId: id,
+      });
+    }
+    if (entry.collapsed !== undefined && typeof entry.collapsed !== 'boolean') {
+      errors.push({
+        severity: 'error',
+        code: 'INVALID_GROUP_COLLAPSED',
+        message: `group "${id}" has invalid collapsed value "${String(entry.collapsed)}". Expected a boolean.`,
+        elementKind: 'group',
+        elementId: id,
+      });
+    }
     const box = checkBoxGeometry(entry, 'group', id, 160, 120, errors);
     if (box && unique) groupBoxes.push(box);
   });
@@ -367,7 +412,7 @@ export function validateDiagramJson(
       warnings.push({
         severity: 'warning',
         code: 'UNKNOWN_NODE_TYPE',
-        message: `node "${id}" uses custom/unlisted type "${entry.type}" (not one of the 48 catalog component IDs).`,
+        message: `node "${id}" uses custom/unlisted type "${entry.type}" (not one of the ${CATALOG_COMPONENTS.length} catalog component IDs).`,
         elementKind: 'node',
         elementId: id,
       });
@@ -382,6 +427,7 @@ export function validateDiagramJson(
       });
     }
     checkColorTheme(entry, 'node', id, errors);
+    checkStackCount(entry, 'node', id, errors);
     const box = checkBoxGeometry(entry, 'node', id, 110, 60, errors);
     if (box && unique) {
       nodeBoxes.push(box);
@@ -545,6 +591,15 @@ export function validateDiagramJson(
         severity: 'error',
         code: 'INVALID_LINE_STYLE',
         message: `edge "${id}" has invalid lineStyle "${String(entry.lineStyle)}". Valid: solid, dashed.`,
+        elementKind: 'edge',
+        elementId: id,
+      });
+    }
+    if (entry.animated !== undefined && typeof entry.animated !== 'boolean') {
+      errors.push({
+        severity: 'error',
+        code: 'INVALID_EDGE_ANIMATED',
+        message: `edge "${id}" has invalid animated "${String(entry.animated)}". Must be a boolean.`,
         elementKind: 'edge',
         elementId: id,
       });

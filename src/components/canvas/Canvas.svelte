@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { ThemeMode } from '../../stores/theme';
   import type {
     AnchorSide,
     ContextMenuState,
@@ -13,7 +14,24 @@
   } from '../../types/diagram';
   import { selectionHas, toggleSelectionItem } from '../../utils/diagramOps';
   import { type AlignmentGuide, computeSmartSnap, type RectBounds } from '../../utils/alignment';
-  import { focusOnMount, nonPassiveWheel } from '../../utils/domActions';
+  import {
+    focusOnMount,
+    type GestureLikeEvent,
+    nonPassivePinchGesture,
+    nonPassiveWheel,
+  } from '../../utils/domActions';
+  import {
+    BUTTON_ZOOM_FACTOR,
+    classifyWheelZoom,
+    clampZoom,
+    CONTINUOUS_PINCH_WINDOW_MS,
+    interpolateLogZoom,
+    normalizeWheelDeltas,
+    prefersReducedMotion,
+    stepDiscreteZoom,
+    ZOOM_ANIM_TAU_SEC,
+    zoomViewportAt,
+  } from '../../utils/viewport';
   import {
     computeEdgeGeometry,
     getAnchorPoint,
@@ -22,9 +40,9 @@
     type Point,
     type RectBox,
     rectIntersects,
-    resolveEdgeEndpoint,
     snapValue,
   } from '../../utils/geometry';
+  import { getVisibleDiagramState } from '../../utils/groupLayout';
   import CanvasToolbar from './CanvasToolbar.svelte';
   import {
     computeResizedBox,
@@ -70,6 +88,7 @@
     onUpdateGroupLabel: (id: string, label: string) => void;
     onUpdateEdgeLabel: (id: string, label: string) => void;
     onUpdateTextContent: (id: string, text: string) => void;
+    onToggleGroupCollapse?: (groupId: string) => void;
     onCreateEdge: (
       sourceId: string,
       sourceKind: EndpointKind,
@@ -94,6 +113,7 @@
     inlineEditRequest?: { kind: SelectionKind; id: string; nonce: number } | null;
     onImportFile?: (file: File) => void;
     onContainerRef?: (el: HTMLDivElement | null) => void;
+    themeMode?: ThemeMode;
   }
 
   let {
@@ -122,6 +142,7 @@
     onUpdateGroupLabel,
     onUpdateEdgeLabel,
     onUpdateTextContent,
+    onToggleGroupCollapse,
     onCreateEdge,
     onReconnectEdge,
     onDeleteSelected,
@@ -133,10 +154,44 @@
     inlineEditRequest = null,
     onImportFile,
     onContainerRef,
+    themeMode = 'light',
   }: Props = $props();
 
   let canvasContainerEl: HTMLDivElement | null = $state(null);
   let dragState: DragState | null = null;
+
+  type PendingViewportOp =
+    | { kind: 'pan'; dx: number; dy: number }
+    | { kind: 'zoom'; factor: number; anchorX: number; anchorY: number };
+
+  interface TouchPoint {
+    clientX: number;
+    clientY: number;
+  }
+
+  interface TouchPinchMetrics {
+    midX: number;
+    midY: number;
+    dist: number;
+  }
+
+  let pendingViewportOps: PendingViewportOp[] = [];
+  let flushRafId: number | null = null;
+  let cachedFrameRect: DOMRect | null = null;
+  let lastContinuousPinchAt = -Infinity;
+  let lastCtrlWheelZoomAt = -Infinity;
+  let lastGestureScale = 1;
+  let zoomAnim: {
+    targetZoom: number;
+    anchorX: number;
+    anchorY: number;
+    lastTime: number;
+    startTime: number;
+  } | null = null;
+  let zoomAnimRafId: number | null = null;
+  const touchPointers = new Map<number, TouchPoint>();
+  let prevTouchPinch: TouchPinchMetrics | null = null;
+  let touchPinchActive = false;
 
   let hoveredKey = $state<string | null>(null);
   let spacePressed = $state(false);
@@ -152,10 +207,30 @@
   const isEmpty = $derived(
     doc.nodes.length === 0 && doc.groups.length === 0 && doc.texts.length === 0
   );
+  const visible = $derived(getVisibleDiagramState(doc));
 
   $effect(() => {
     onContainerRef?.(canvasContainerEl);
     return () => onContainerRef?.(null);
+  });
+
+  $effect(() => {
+    return () => {
+      if (flushRafId !== null) {
+        window.cancelAnimationFrame(flushRafId);
+        flushRafId = null;
+      }
+      if (zoomAnimRafId !== null) {
+        window.cancelAnimationFrame(zoomAnimRafId);
+        zoomAnimRafId = null;
+      }
+      pendingViewportOps = [];
+      zoomAnim = null;
+      cachedFrameRect = null;
+      touchPointers.clear();
+      prevTouchPinch = null;
+      touchPinchActive = false;
+    };
   });
 
   function handleWindowKeyDown(e: KeyboardEvent) {
@@ -185,6 +260,19 @@
   function handleWindowBlur() {
     spacePressed = false;
     copyModifierPressed = false;
+    touchPointers.clear();
+    prevTouchPinch = null;
+    touchPinchActive = false;
+  }
+
+  function getContainerRect(): DOMRect | null {
+    if (!canvasContainerEl) return null;
+    if (flushRafId !== null && cachedFrameRect) {
+      return cachedFrameRect;
+    }
+    const rect = canvasContainerEl.getBoundingClientRect();
+    cachedFrameRect = rect;
+    return rect;
   }
 
   function clientToWorld(clientX: number, clientY: number): Point {
@@ -201,8 +289,8 @@
     excludeId?: string,
     excludeKind?: EndpointKind
   ): { id: string; kind: EndpointKind; box: RectBox } | null {
-    for (let i = doc.nodes.length - 1; i >= 0; i--) {
-      const n = doc.nodes[i];
+    for (let i = visible.visibleNodes.length - 1; i >= 0; i--) {
+      const n = visible.visibleNodes[i];
       if (excludeKind === 'node' && n.id === excludeId) continue;
       if (
         pt.x >= n.x - 10 &&
@@ -213,16 +301,17 @@
         return { id: n.id, kind: 'node', box: n };
       }
     }
-    for (let i = doc.groups.length - 1; i >= 0; i--) {
-      const g = doc.groups[i];
+    for (let i = visible.visibleGroups.length - 1; i >= 0; i--) {
+      const g = visible.visibleGroups[i];
       if (excludeKind === 'group' && g.id === excludeId) continue;
+      const box = visible.effectiveGroupBoxes.get(g.id) ?? g;
       if (
-        pt.x >= g.x - 10 &&
-        pt.x <= g.x + g.width + 10 &&
-        pt.y >= g.y - 10 &&
-        pt.y <= g.y + g.height + 10
+        pt.x >= box.x - 10 &&
+        pt.x <= box.x + box.width + 10 &&
+        pt.y >= box.y - 10 &&
+        pt.y <= box.y + box.height + 10
       ) {
-        return { id: g.id, kind: 'group', box: g };
+        return { id: g.id, kind: 'group', box };
       }
     }
     return null;
@@ -255,34 +344,239 @@
     return origins;
   }
 
-  function handleWheelNative(e: WheelEvent) {
-    const el = canvasContainerEl;
-    if (!el) return;
-    e.preventDefault();
-    const rect = el.getBoundingClientRect();
+  function cancelZoomAnimation() {
+    if (zoomAnimRafId !== null) {
+      window.cancelAnimationFrame(zoomAnimRafId);
+      zoomAnimRafId = null;
+    }
+    zoomAnim = null;
+  }
 
-    if (e.ctrlKey || e.metaKey) {
-      const pointerX = e.clientX - rect.left;
-      const pointerY = e.clientY - rect.top;
-      const delta = Math.max(-0.25, Math.min(0.25, -e.deltaY * 0.0025));
-      const zoomFactor = 1 + delta;
-      onViewportChange((prev) => {
-        const nextZoom = Math.min(2.2, Math.max(0.35, Number((prev.zoom * zoomFactor).toFixed(3))));
-        const ratio = nextZoom / prev.zoom;
-        return {
-          zoom: nextZoom,
-          panX: pointerX - (pointerX - prev.panX) * ratio,
-          panY: pointerY - (pointerY - prev.panY) * ratio,
-        };
-      });
+  function flushViewportOps() {
+    flushRafId = null;
+    cachedFrameRect = null;
+    if (pendingViewportOps.length === 0) return;
+    const ops = pendingViewportOps;
+    pendingViewportOps = [];
+
+    onViewportChange((prev) => {
+      let next = prev;
+      for (const op of ops) {
+        if (op.kind === 'pan') {
+          if (op.dx === 0 && op.dy === 0) continue;
+          next = {
+            ...next,
+            panX: next.panX + op.dx,
+            panY: next.panY + op.dy,
+          };
+        } else {
+          next = zoomViewportAt(next, op.anchorX, op.anchorY, next.zoom * op.factor);
+        }
+      }
+      return next;
+    });
+  }
+
+  function enqueueViewportOp(op: PendingViewportOp) {
+    if (op.kind === 'pan' && zoomAnim) {
+      zoomAnim.anchorX += op.dx;
+      zoomAnim.anchorY += op.dy;
+    }
+    const last = pendingViewportOps[pendingViewportOps.length - 1];
+    if (op.kind === 'pan' && last?.kind === 'pan') {
+      last.dx += op.dx;
+      last.dy += op.dy;
+    } else if (
+      op.kind === 'zoom' &&
+      last?.kind === 'zoom' &&
+      Math.hypot(last.anchorX - op.anchorX, last.anchorY - op.anchorY) < 2
+    ) {
+      last.factor *= op.factor;
+    } else {
+      pendingViewportOps.push(op);
+    }
+
+    if (flushRafId === null) {
+      flushRafId = window.requestAnimationFrame(flushViewportOps);
+    }
+  }
+
+  function stepZoomAnimation(now: number) {
+    zoomAnimRafId = null;
+    const anim = zoomAnim;
+    if (!anim) return;
+
+    const dt = Math.min(0.05, Math.max(0.001, (now - anim.lastTime) / 1000));
+    anim.lastTime = now;
+    const alpha = 1 - Math.exp(-dt / ZOOM_ANIM_TAU_SEC);
+    let reachedTarget = false;
+    let updaterRan = false;
+
+    onViewportChange((prev) => {
+      updaterRan = true;
+      const nextZoom =
+        now - anim.startTime > 450
+          ? anim.targetZoom
+          : interpolateLogZoom(prev.zoom, anim.targetZoom, alpha);
+      if (nextZoom === anim.targetZoom) {
+        reachedTarget = true;
+      }
+      return zoomViewportAt(prev, anim.anchorX, anim.anchorY, nextZoom);
+    });
+
+    if (!updaterRan || reachedTarget || !zoomAnim) {
+      zoomAnim = null;
+    } else {
+      zoomAnimRafId = window.requestAnimationFrame(stepZoomAnimation);
+    }
+  }
+
+  function scheduleSmoothZoom(targetZoom: number, anchorX: number, anchorY: number) {
+    const clamped = clampZoom(targetZoom);
+    if (prefersReducedMotion()) {
+      cancelZoomAnimation();
+      onViewportChange((prev) => zoomViewportAt(prev, anchorX, anchorY, clamped));
+      return;
+    }
+    const now = performance.now();
+    zoomAnim = {
+      targetZoom: clamped,
+      anchorX,
+      anchorY,
+      lastTime: zoomAnim?.lastTime ?? now - 16.6,
+      startTime: now,
+    };
+    if (zoomAnimRafId === null) {
+      zoomAnimRafId = window.requestAnimationFrame(stepZoomAnimation);
+    }
+  }
+
+  function handleWheelNative(e: WheelEvent) {
+    // Allow plain vertical scrolling inside an active multiline inline-edit textarea
+    if (!e.ctrlKey && !e.metaKey && e.target instanceof HTMLTextAreaElement) {
       return;
     }
 
-    onViewportChange((prev) => ({
-      ...prev,
-      panX: prev.panX - e.deltaX,
-      panY: prev.panY - e.deltaY,
-    }));
+    const rect = getContainerRect();
+    if (!rect) return;
+    e.preventDefault();
+
+    if (e.ctrlKey || e.metaKey) {
+      const now = performance.now();
+      lastCtrlWheelZoomAt = now;
+      const inContinuousPinch = now - lastContinuousPinchAt < CONTINUOUS_PINCH_WINDOW_MS;
+      const classified = classifyWheelZoom(e, inContinuousPinch);
+      if (!classified) return;
+
+      const anchorX = e.clientX - rect.left;
+      const anchorY = e.clientY - rect.top;
+
+      if (!classified.isTrackpad) {
+        if (pendingViewportOps.length > 0) flushViewportOps();
+        const baseZoom = zoomAnim ? zoomAnim.targetZoom : viewport.zoom;
+        scheduleSmoothZoom(baseZoom * classified.factor, anchorX, anchorY);
+        return;
+      }
+
+      lastContinuousPinchAt = now;
+      cancelZoomAnimation();
+      enqueueViewportOp({ kind: 'zoom', factor: classified.factor, anchorX, anchorY });
+      return;
+    }
+
+    const { dx, dy } = normalizeWheelDeltas(e, rect.width || 900, rect.height || 600);
+    if (dx !== 0 || dy !== 0) {
+      enqueueViewportOp({ kind: 'pan', dx: -dx, dy: -dy });
+    }
+  }
+
+  function handleGestureStart(e: GestureLikeEvent) {
+    e.preventDefault();
+    lastGestureScale = e.scale || 1;
+  }
+
+  function handleGestureChange(e: GestureLikeEvent) {
+    e.preventDefault();
+    if (performance.now() - lastCtrlWheelZoomAt < 80) return;
+    const rect = getContainerRect();
+    if (!rect) return;
+
+    const scale = e.scale || 1;
+    const factor = lastGestureScale > 0 ? scale / lastGestureScale : 1;
+    lastGestureScale = scale;
+    if (!Number.isFinite(factor) || Math.abs(factor - 1) < 1e-5) return;
+
+    cancelZoomAnimation();
+    lastContinuousPinchAt = performance.now();
+    const hasCoords =
+      Number.isFinite(e.clientX) &&
+      Number.isFinite(e.clientY) &&
+      (e.clientX !== 0 || e.clientY !== 0);
+    const anchorX = hasCoords ? e.clientX - rect.left : rect.width / 2;
+    const anchorY = hasCoords ? e.clientY - rect.top : rect.height / 2;
+    enqueueViewportOp({ kind: 'zoom', factor, anchorX, anchorY });
+  }
+
+  function handleGestureEnd(e: GestureLikeEvent) {
+    e.preventDefault();
+    lastGestureScale = 1;
+  }
+
+  function getTouchPinchMetrics(): TouchPinchMetrics | null {
+    if (touchPointers.size < 2) return null;
+    const pts = Array.from(touchPointers.values());
+    const p1 = pts[0];
+    const p2 = pts[1];
+    return {
+      midX: (p1.clientX + p2.clientX) / 2,
+      midY: (p1.clientY + p2.clientY) / 2,
+      dist: Math.hypot(p2.clientX - p1.clientX, p2.clientY - p1.clientY),
+    };
+  }
+
+  function handleContainerPointerDownCapture(e: PointerEvent) {
+    if (e.pointerType !== 'touch') return;
+    if (
+      e.target instanceof Element &&
+      e.target.closest('button, input, textarea, [role="dialog"]')
+    ) {
+      return;
+    }
+    touchPointers.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+    if (touchPointers.size >= 2) {
+      touchPinchActive = true;
+      cancelZoomAnimation();
+      if (dragState) {
+        finishDrag(true);
+      }
+      prevTouchPinch = getTouchPinchMetrics();
+    }
+  }
+
+  function handleContainerPointerEnd(e: PointerEvent, cancelled: boolean) {
+    if (e.pointerType === 'touch') {
+      touchPointers.delete(e.pointerId);
+      if (touchPointers.size < 2) {
+        prevTouchPinch = null;
+      }
+      if (touchPointers.size === 0) {
+        touchPinchActive = false;
+      }
+    }
+    finishDrag(cancelled);
+  }
+
+  function handleWindowPointerEnd(e: PointerEvent) {
+    if (e.pointerType === 'touch') {
+      touchPointers.delete(e.pointerId);
+      if (touchPointers.size < 2) {
+        prevTouchPinch = null;
+      }
+      if (touchPointers.size === 0) {
+        touchPinchActive = false;
+      }
+    }
+    finishDrag(false);
   }
 
   function commitInlineEdit() {
@@ -321,9 +615,9 @@
         kind: 'group',
         id: g.id,
         value: g.label,
-        worldX: g.x + 10,
-        worldY: g.y - 30,
-        width: 220,
+        worldX: g.x + 12,
+        worldY: g.y + 6,
+        width: Math.min(240, Math.max(120, g.width - 24)),
       };
     } else if (kind === 'text') {
       const t = doc.texts.find((item) => item.id === id);
@@ -341,10 +635,10 @@
     } else if (kind === 'edge') {
       const ed = doc.edges.find((item) => item.id === id);
       if (!ed) return;
-      const src = resolveEdgeEndpoint(doc, ed.sourceId, ed.sourceKind);
-      const tgt = resolveEdgeEndpoint(doc, ed.targetId, ed.targetKind);
+      const src = visible.resolveVisibleEndpoint(ed.sourceId, ed.sourceKind);
+      const tgt = visible.resolveVisibleEndpoint(ed.targetId, ed.targetKind);
       if (!src || !tgt) return;
-      const geom = computeEdgeGeometry(ed, src, tgt);
+      const geom = computeEdgeGeometry(ed, src.box, tgt.box);
       inlineEdit = {
         kind: 'edge',
         id: ed.id,
@@ -373,6 +667,7 @@
   }
 
   function handleCanvasPointerDown(e: PointerEvent) {
+    if (touchPinchActive) return;
     if (inlineEdit) commitInlineEdit();
     confirmClearOpen = false;
 
@@ -440,6 +735,7 @@
     item: { id: string; locked?: boolean }
   ) {
     e.stopPropagation();
+    if (touchPinchActive) return;
     if (inlineEdit) commitInlineEdit();
     confirmClearOpen = false;
 
@@ -529,6 +825,7 @@
     side: AnchorSide
   ) {
     e.stopPropagation();
+    if (touchPinchActive) return;
     if (inlineEdit) commitInlineEdit();
     if (spacePressed || toolMode === 'pan' || e.button === 1) {
       handleCanvasPointerDown(e);
@@ -564,6 +861,7 @@
     corner: ResizeCorner
   ) {
     e.stopPropagation();
+    if (touchPinchActive) return;
     if (spacePressed || toolMode === 'pan' || e.button === 1) {
       handleCanvasPointerDown(e);
       return;
@@ -594,6 +892,7 @@
 
   function handleEdgePointerDown(e: PointerEvent, edge: InfraEdge) {
     e.stopPropagation();
+    if (touchPinchActive) return;
     if (inlineEdit) commitInlineEdit();
     confirmClearOpen = false;
     if (spacePressed || toolMode === 'pan' || e.button === 1) {
@@ -609,6 +908,7 @@
 
   function handleReconnectStart(e: PointerEvent, edge: InfraEdge, end: 'source' | 'target') {
     e.stopPropagation();
+    if (touchPinchActive) return;
     if (spacePressed || toolMode === 'pan') {
       handleCanvasPointerDown(e);
       return;
@@ -617,7 +917,7 @@
       end === 'source' ? (edge.targetKind ?? 'node') : (edge.sourceKind ?? 'node');
     const fixedId = end === 'source' ? edge.targetId : edge.sourceId;
     const fixedAnchor = end === 'source' ? edge.targetAnchor : edge.sourceAnchor;
-    const fixedBox = resolveEdgeEndpoint(doc, fixedId, fixedKind);
+    const fixedBox = visible.resolveVisibleEndpoint(fixedId, fixedKind)?.box;
     if (!fixedBox) return;
 
     const world = clientToWorld(e.clientX, e.clientY);
@@ -644,6 +944,31 @@
   }
 
   function handlePointerMove(e: PointerEvent) {
+    if (e.pointerType === 'touch' && touchPointers.has(e.pointerId)) {
+      touchPointers.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
+      if (touchPointers.size >= 2 && touchPinchActive) {
+        const next = getTouchPinchMetrics();
+        const rect = getContainerRect();
+        if (next && prevTouchPinch && rect) {
+          const panDx = next.midX - prevTouchPinch.midX;
+          const panDy = next.midY - prevTouchPinch.midY;
+          const factor =
+            prevTouchPinch.dist > 4 && next.dist > 4 ? next.dist / prevTouchPinch.dist : 1;
+          const anchorX = next.midX - rect.left;
+          const anchorY = next.midY - rect.top;
+          if (panDx !== 0 || panDy !== 0) {
+            enqueueViewportOp({ kind: 'pan', dx: panDx, dy: panDy });
+          }
+          if (Math.abs(factor - 1) > 1e-4) {
+            enqueueViewportOp({ kind: 'zoom', factor, anchorX, anchorY });
+          }
+          prevTouchPinch = next;
+        }
+        return;
+      }
+      if (touchPinchActive) return;
+    }
+
     const world = clientToWorld(e.clientX, e.clientY);
 
     if (toolMode === 'connect' && draftEdge && !dragState) {
@@ -662,6 +987,7 @@
     if (!drag) return;
 
     if (drag.kind === 'pan') {
+      cancelZoomAnimation();
       const dx = e.clientX - drag.startClientX;
       const dy = e.clientY - drag.startClientY;
       onViewportChange((prev) => ({
@@ -685,27 +1011,25 @@
         const pushUnique = (kind: 'node' | 'group' | 'text' | 'edge', id: string) => {
           if (!selectionHas(hits, kind, id)) hits.push({ kind, id });
         };
-        for (const n of doc.nodes) {
+        for (const n of visible.visibleNodes) {
           if (rectIntersects(box, n)) pushUnique('node', n.id);
         }
-        for (const t of doc.texts) {
+        for (const t of visible.visibleTexts) {
           if (rectIntersects(box, t)) pushUnique('text', t.id);
         }
-        for (const g of doc.groups) {
-          if (rectIntersects(box, g)) pushUnique('group', g.id);
+        for (const g of visible.visibleGroups) {
+          const eff = visible.effectiveGroupBoxes.get(g.id) ?? g;
+          if (rectIntersects(box, eff)) pushUnique('group', g.id);
         }
-        for (const edge of doc.edges) {
-          const src = resolveEdgeEndpoint(doc, edge.sourceId, edge.sourceKind);
-          const tgt = resolveEdgeEndpoint(doc, edge.targetId, edge.targetKind);
-          if (!src || !tgt) continue;
-          const geom = computeEdgeGeometry(edge, src, tgt);
+        for (const item of visible.visibleEdges) {
+          const geom = computeEdgeGeometry(item.edge, item.sourceBox, item.targetBox);
           if (
             geom.midpoint.x >= box.x &&
             geom.midpoint.x <= box.x + box.width &&
             geom.midpoint.y >= box.y &&
             geom.midpoint.y <= box.y + box.height
           ) {
-            pushUnique('edge', edge.id);
+            pushUnique('edge', item.edge.id);
           }
         }
         onSelectionChange(hits);
@@ -761,9 +1085,11 @@
         height: maxMoveY - minMoveY,
       };
       const candidates: RectBounds[] = [
-        ...doc.nodes.filter((n) => !movingKeys.has(`node:${n.id}`)),
-        ...doc.groups.filter((g) => !movingKeys.has(`group:${g.id}`)),
-        ...doc.texts.filter((t) => !movingKeys.has(`text:${t.id}`)),
+        ...visible.visibleNodes.filter((n) => !movingKeys.has(`node:${n.id}`)),
+        ...visible.visibleGroups
+          .filter((g) => !movingKeys.has(`group:${g.id}`))
+          .map((g) => visible.effectiveGroupBoxes.get(g.id) ?? g),
+        ...visible.visibleTexts.filter((t) => !movingKeys.has(`text:${t.id}`)),
       ];
       const smartSnap = computeSmartSnap(movingBox, candidates, 6 / viewport.zoom);
       activeGuides = smartSnap.guides;
@@ -798,8 +1124,8 @@
       const dx = world.x - drag.startWorldX;
       const dy = world.y - drag.startWorldY;
       drag.hasMoved = true;
-      const minW = drag.resizeKind === 'group' ? 200 : drag.resizeKind === 'node' ? 110 : 100;
-      const minH = drag.resizeKind === 'group' ? 130 : drag.resizeKind === 'node' ? 60 : 44;
+      const minW = drag.resizeKind === 'group' ? 160 : drag.resizeKind === 'node' ? 110 : 100;
+      const minH = drag.resizeKind === 'group' ? 120 : drag.resizeKind === 'node' ? 60 : 44;
 
       const nextBox = computeResizedBox(
         drag.resizeCorner,
@@ -983,49 +1309,48 @@
   function adjustZoom(delta: number) {
     const rect = canvasContainerEl?.getBoundingClientRect();
     if (!rect) return;
+    if (pendingViewportOps.length > 0) flushViewportOps();
     const cx = rect.width / 2;
     const cy = rect.height / 2;
-    onViewportChange((prev) => {
-      const nextZoom = Math.min(2.2, Math.max(0.35, Number((prev.zoom + delta).toFixed(2))));
-      const ratio = nextZoom / prev.zoom;
-      return {
-        zoom: nextZoom,
-        panX: cx - (cx - prev.panX) * ratio,
-        panY: cy - (cy - prev.panY) * ratio,
-      };
-    });
+    const factor = delta >= 0 ? BUTTON_ZOOM_FACTOR : 1 / BUTTON_ZOOM_FACTOR;
+    const baseZoom = zoomAnim ? zoomAnim.targetZoom : viewport.zoom;
+    const nextTarget = stepDiscreteZoom(baseZoom, factor, true);
+    scheduleSmoothZoom(nextTarget, cx, cy);
   }
 
   function resetZoom100() {
     const rect = canvasContainerEl?.getBoundingClientRect();
     if (!rect) return;
+    if (pendingViewportOps.length > 0) flushViewportOps();
     const cx = rect.width / 2;
     const cy = rect.height / 2;
-    onViewportChange((prev) => {
-      const ratio = 1 / prev.zoom;
-      return {
-        zoom: 1,
-        panX: cx - (cx - prev.panX) * ratio,
-        panY: cy - (cy - prev.panY) * ratio,
-      };
-    });
+    scheduleSmoothZoom(1, cx, cy);
   }
 
   const draftConnectorCoords = $derived.by(() => {
     if (!draftEdge) return null;
-    const srcBox = resolveEdgeEndpoint(doc, draftEdge.sourceId, draftEdge.sourceKind);
-    if (!srcBox) return null;
-    const start = getAnchorPoint(srcBox, draftEdge.sourceAnchor);
+    const src = visible.resolveVisibleEndpoint(draftEdge.sourceId, draftEdge.sourceKind);
+    if (!src) return null;
+    const start = getAnchorPoint(src.box, draftEdge.sourceAnchor);
     let end = draftEdge.currentWorld;
     if (draftEdge.hoverTargetId && draftEdge.hoverTargetAnchor) {
-      const tgt = resolveEdgeEndpoint(doc, draftEdge.hoverTargetId, draftEdge.hoverTargetKind);
-      if (tgt) end = getAnchorPoint(tgt, draftEdge.hoverTargetAnchor);
+      const tgt = visible.resolveVisibleEndpoint(draftEdge.hoverTargetId, draftEdge.hoverTargetKind);
+      if (tgt) end = getAnchorPoint(tgt.box, draftEdge.hoverTargetAnchor);
     }
     return { start, end };
   });
 
-  const worldDotStep = $derived(viewport.zoom < 0.5 ? 40 : 20);
-  const dotSpacing = $derived(worldDotStep * viewport.zoom);
+  const dotGridPatternId = $props.id();
+  const fineGridStep = $derived(Math.max(4, 20 * viewport.zoom));
+  const coarseGridStep = $derived(Math.max(8, 40 * viewport.zoom));
+  const fineDotOpacity = $derived(Math.min(1, Math.max(0, (viewport.zoom - 0.42) / 0.3)));
+  const dotPad = 2;
+  const gridOffsetX = $derived(
+    (((viewport.panX - dotPad) % coarseGridStep) + coarseGridStep) % coarseGridStep
+  );
+  const gridOffsetY = $derived(
+    (((viewport.panY - dotPad) % coarseGridStep) + coarseGridStep) % coarseGridStep
+  );
   const canvasCursor = $derived(
     spacePressed || toolMode === 'pan'
       ? 'cursor-grab active:cursor-grabbing'
@@ -1042,22 +1367,28 @@
   onkeydown={handleWindowKeyDown}
   onkeyup={handleWindowKeyUp}
   onblur={handleWindowBlur}
-  onpointerup={() => finishDrag(false)}
+  onpointerup={handleWindowPointerEnd}
+  onpointercancel={handleWindowPointerEnd}
 />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   bind:this={canvasContainerEl}
   use:nonPassiveWheel={handleWheelNative}
+  use:nonPassivePinchGesture={{
+    onStart: handleGestureStart,
+    onChange: handleGestureChange,
+    onEnd: handleGestureEnd,
+  }}
   ondragover={handleDragOver}
   ondragleave={handleDragLeave}
   ondrop={handleDrop}
+  onpointerdowncapture={handleContainerPointerDownCapture}
   onpointermove={handlePointerMove}
-  onpointerup={() => finishDrag(false)}
-  onpointercancel={() => finishDrag(true)}
+  onpointerup={(e) => handleContainerPointerEnd(e, false)}
+  onpointercancel={(e) => handleContainerPointerEnd(e, true)}
   oncontextmenu={(e) => handleContextMenu(e)}
-  class={`relative flex-1 h-full overflow-hidden bg-[#fbfcfe] ${canvasCursor}`}
-  style={`background-image: radial-gradient(circle, #cbd5e1 1.15px, transparent 1.15px); background-size: ${dotSpacing}px ${dotSpacing}px; background-position: ${viewport.panX}px ${viewport.panY}px;`}
+  class={`relative flex-1 h-full overflow-hidden touch-none overscroll-none bg-[#fbfcfe] dark:bg-[#131924] ${canvasCursor}`}
 >
   {#if isDragOver}
     <div class="pointer-events-none absolute inset-3 rounded-2xl border-2 border-dashed border-indigo-400 bg-indigo-50/20 z-30 transition-opacity flex items-center justify-center">
@@ -1104,19 +1435,66 @@
   {/if}
 
   <!-- Main SVG Sketch Viewport -->
-  <svg class="w-full h-full block" onpointerdown={handleCanvasPointerDown}>
+  <svg
+    class="w-full h-full block [contain:layout_style_paint]"
+    onpointerdown={handleCanvasPointerDown}
+  >
+    <defs>
+      <pattern
+        id={dotGridPatternId}
+        x={gridOffsetX}
+        y={gridOffsetY}
+        width={coarseGridStep}
+        height={coarseGridStep}
+        patternUnits="userSpaceOnUse"
+      >
+        <circle cx={dotPad} cy={dotPad} r={1.15} fill="var(--canvas-dot)" />
+        {#if fineDotOpacity > 0.02}
+          <circle
+            cx={dotPad + fineGridStep}
+            cy={dotPad}
+            r={1.15}
+            fill="var(--canvas-dot)"
+            opacity={fineDotOpacity}
+          />
+          <circle
+            cx={dotPad}
+            cy={dotPad + fineGridStep}
+            r={1.15}
+            fill="var(--canvas-dot)"
+            opacity={fineDotOpacity}
+          />
+          <circle
+            cx={dotPad + fineGridStep}
+            cy={dotPad + fineGridStep}
+            r={1.15}
+            fill="var(--canvas-dot)"
+            opacity={fineDotOpacity}
+          />
+        {/if}
+      </pattern>
+    </defs>
+    <rect width="100%" height="100%" fill={`url(#${dotGridPatternId})`} class="pointer-events-none" />
     <g transform={`translate(${viewport.panX}, ${viewport.panY}) scale(${viewport.zoom})`}>
       <!-- Layer 1: VPC / Subnet / Cluster Group Containers -->
       <g>
-        {#each doc.groups as group (group.id)}
+        {#each visible.visibleGroups as group (group.id)}
+          {@const box = visible.effectiveGroupBoxes.get(group.id) ?? group}
           {@const isSelected = selectionHas(selection, 'group', group.id)}
           {@const showResize =
-            singleSelection?.kind === 'group' && singleSelection.id === group.id && !group.locked}
+            singleSelection?.kind === 'group' &&
+            singleSelection.id === group.id &&
+            !group.locked &&
+            !group.collapsed}
           {@const isConnectOrigin =
             draftEdge?.sourceKind === 'group' && draftEdge.sourceId === group.id}
           {@const showPorts = isSelected || toolMode === 'connect' || Boolean(draftEdge)}
           <SketchGroupItem
             {group}
+            {themeMode}
+            effectiveWidth={box.width}
+            effectiveHeight={box.height}
+            summaryText={visible.groupSummaries.get(group.id)?.label}
             {isSelected}
             showResizeHandles={showResize}
             {isConnectOrigin}
@@ -1129,6 +1507,7 @@
             onContextMenu={handleContextMenu}
             onResizeStart={(e, g, corner) => handleResizeStart(e, 'group', g, corner)}
             onPortPointerDown={handlePortPointerDown}
+            onToggleCollapse={onToggleGroupCollapse}
             onHoverChange={(key) => (hoveredKey = key)}
           />
         {/each}
@@ -1136,34 +1515,33 @@
 
       <!-- Layer 2: Labeled Connector Edges -->
       <g>
-        {#each doc.edges as edge (edge.id)}
-          {@const srcBox = resolveEdgeEndpoint(doc, edge.sourceId, edge.sourceKind)}
-          {@const tgtBox = resolveEdgeEndpoint(doc, edge.targetId, edge.targetKind)}
-          {#if srcBox && tgtBox}
-            {@const isSelected = selectionHas(selection, 'edge', edge.id)}
-            {@const showReconnect =
-              singleSelection?.kind === 'edge' && singleSelection.id === edge.id}
-            <SketchEdgeItem
-              {edge}
-              sourceBox={srcBox}
-              targetBox={tgtBox}
-              {isSelected}
-              showReconnectHandles={showReconnect}
-              onSelect={handleEdgePointerDown}
-              onDoubleClick={(e, ed) => {
-                e.stopPropagation();
-                startInlineEditForItem('edge', ed.id);
-              }}
-              onContextMenu={handleContextMenu}
-              onReconnectStart={handleReconnectStart}
-            />
-          {/if}
+        {#each visible.visibleEdges as item (item.edge.id)}
+          {@const isSelected = selectionHas(selection, 'edge', item.edge.id)}
+          {@const showReconnect =
+            singleSelection?.kind === 'edge' &&
+            singleSelection.id === item.edge.id &&
+            !item.redirected}
+          <SketchEdgeItem
+            edge={item.edge}
+            {themeMode}
+            sourceBox={item.sourceBox}
+            targetBox={item.targetBox}
+            {isSelected}
+            showReconnectHandles={showReconnect}
+            onSelect={handleEdgePointerDown}
+            onDoubleClick={(e, ed) => {
+              e.stopPropagation();
+              startInlineEditForItem('edge', ed.id);
+            }}
+            onContextMenu={handleContextMenu}
+            onReconnectStart={handleReconnectStart}
+          />
         {/each}
       </g>
 
       <!-- Layer 3: Cloud Service Nodes -->
       <g>
-        {#each doc.nodes as node (node.id)}
+        {#each visible.visibleNodes as node (node.id)}
           {@const isSelected = selectionHas(selection, 'node', node.id)}
           {@const showResize =
             singleSelection?.kind === 'node' && singleSelection.id === node.id && !node.locked}
@@ -1176,6 +1554,7 @@
             Boolean(draftEdge)}
           <SketchNodeItem
             {node}
+            {themeMode}
             {isSelected}
             showResizeHandles={showResize}
             {isConnectOrigin}
@@ -1195,12 +1574,13 @@
 
       <!-- Layer 4: Sticky Notes & Free Text Annotations -->
       <g>
-        {#each doc.texts as item (item.id)}
+        {#each visible.visibleTexts as item (item.id)}
           {@const isSelected = selectionHas(selection, 'text', item.id)}
           {@const showResize =
             singleSelection?.kind === 'text' && singleSelection.id === item.id && !item.locked}
           <SketchTextItem
             {item}
+            {themeMode}
             {isSelected}
             showResizeHandles={showResize}
             onPointerDown={(e, t) => startMovableItemPointerDown(e, 'text', t)}
@@ -1222,7 +1602,7 @@
             y1={draftConnectorCoords.start.y}
             x2={draftConnectorCoords.end.x}
             y2={draftConnectorCoords.end.y}
-            stroke="#4f46e5"
+            stroke={themeMode === 'dark' ? '#818cf8' : '#4f46e5'}
             stroke-width={2}
             stroke-dasharray="6 4"
             stroke-linecap="round"
@@ -1231,7 +1611,7 @@
             cx={draftConnectorCoords.end.x}
             cy={draftConnectorCoords.end.y}
             r={5}
-            fill="#4f46e5"
+            fill={themeMode === 'dark' ? '#818cf8' : '#4f46e5'}
           />
         </g>
       {/if}
@@ -1243,8 +1623,8 @@
           y={marqueeBox.y}
           width={marqueeBox.width}
           height={marqueeBox.height}
-          fill="rgba(79, 70, 229, 0.08)"
-          stroke="#4f46e5"
+          fill={themeMode === 'dark' ? 'rgba(129, 140, 248, 0.14)' : 'rgba(79, 70, 229, 0.08)'}
+          stroke={themeMode === 'dark' ? '#818cf8' : '#4f46e5'}
           stroke-width={1.2 / viewport.zoom}
           stroke-dasharray={`${5 / viewport.zoom} ${3 / viewport.zoom}`}
           class="pointer-events-none"

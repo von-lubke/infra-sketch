@@ -1,4 +1,4 @@
-import type { CatalogComponent, CatalogGroup, ColorTheme, Provider, ThemeStyle } from '../types/diagram';
+import type { CatalogComponent, CatalogGroup, ColorTheme, GroupKind, Provider, ThemeStyle } from '../types/diagram';
 
 export const COLOR_THEMES: Record<ColorTheme, ThemeStyle> = {
   slate: {
@@ -73,7 +73,89 @@ export const COLOR_THEMES: Record<ColorTheme, ThemeStyle> = {
   },
 };
 
+export const DARK_COLOR_THEMES: Record<ColorTheme, ThemeStyle> = {
+  slate: {
+    id: 'slate',
+    label: 'Abu Netral',
+    fill: '#283244',
+    stroke: '#cbd5e1',
+    iconBg: '#475569',
+    iconColor: '#ffffff',
+    groupFill: 'rgba(148, 163, 184, 0.18)',
+    groupStroke: '#cbd5e1',
+  },
+  indigo: {
+    id: 'indigo',
+    label: 'Indigo',
+    fill: '#232b4f',
+    stroke: '#818cf8',
+    iconBg: '#4f46e5',
+    iconColor: '#ffffff',
+    groupFill: 'rgba(99, 102, 241, 0.22)',
+    groupStroke: '#818cf8',
+  },
+  sky: {
+    id: 'sky',
+    label: 'Biru Cloud',
+    fill: '#1b314a',
+    stroke: '#38bdf8',
+    iconBg: '#0284c7',
+    iconColor: '#ffffff',
+    groupFill: 'rgba(14, 165, 233, 0.23)',
+    groupStroke: '#38bdf8',
+  },
+  emerald: {
+    id: 'emerald',
+    label: 'Hijau Data',
+    fill: '#183630',
+    stroke: '#34d399',
+    iconBg: '#059669',
+    iconColor: '#ffffff',
+    groupFill: 'rgba(16, 185, 129, 0.20)',
+    groupStroke: '#34d399',
+  },
+  amber: {
+    id: 'amber',
+    label: 'Kuning Amber',
+    fill: '#382c18',
+    stroke: '#fbbf24',
+    iconBg: '#d97706',
+    iconColor: '#ffffff',
+    groupFill: 'rgba(245, 158, 11, 0.20)',
+    groupStroke: '#fbbf24',
+  },
+  violet: {
+    id: 'violet',
+    label: 'Ungu Network',
+    fill: '#2b244d',
+    stroke: '#a78bfa',
+    iconBg: '#7c3aed',
+    iconColor: '#ffffff',
+    groupFill: 'rgba(139, 92, 246, 0.21)',
+    groupStroke: '#a78bfa',
+  },
+  rose: {
+    id: 'rose',
+    label: 'Merah Security',
+    fill: '#3b202e',
+    stroke: '#fb7185',
+    iconBg: '#e11d48',
+    iconColor: '#ffffff',
+    groupFill: 'rgba(244, 63, 94, 0.21)',
+    groupStroke: '#fb7185',
+  },
+};
+
 export const COLOR_THEME_LIST: ThemeStyle[] = Object.values(COLOR_THEMES);
+
+export function getColorTheme(id: ColorTheme, mode: 'light' | 'dark' = 'light'): ThemeStyle {
+  const palette = mode === 'dark' ? DARK_COLOR_THEMES : COLOR_THEMES;
+  return palette[id] ?? palette.slate;
+}
+
+export function getColorThemeList(mode: 'light' | 'dark' = 'light'): ThemeStyle[] {
+  return Object.values(mode === 'dark' ? DARK_COLOR_THEMES : COLOR_THEMES);
+}
 
 export const PROVIDER_LABELS: Record<Provider | 'all', string> = {
   all: 'Semua',
@@ -221,6 +303,32 @@ export const ICON_PATHS: Record<string, string[]> = {
     'M8 12h4',
     'M16 12h.01',
   ],
+  namespace: [
+    'M4 7V5a1 1 0 0 1 1-1h2',
+    'M17 4h2a1 1 0 0 1 1 1v2',
+    'M20 17v2a1 1 0 0 1-1 1h-2',
+    'M7 20H5a1 1 0 0 1-1-1v-2',
+    'M8 9h8v6H8z',
+  ],
+  podbox: [
+    'M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5Z',
+    'M7.5 8.5h4v7h-4z',
+    'M13 8.5h3.5v7H13z',
+  ],
+  deployment: [
+    'M4 8a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8Z',
+    'M8 4h9a3 3 0 0 1 3 3v9',
+    'M8 12.5h5',
+    'M10.5 10v5',
+  ],
+  autoscale: [
+    'M15 4h5v5',
+    'M20 4l-6 6',
+    'M9 20H4v-5',
+    'M4 20l6-6',
+    'M9 4H4v5',
+    'M15 20h5v-5',
+  ],
 };
 
 export const ICON_LABELS: Record<string, string> = {
@@ -246,6 +354,47 @@ export const ICON_LABELS: Record<string, string> = {
   analytics: 'Analytics',
   config: 'Config',
   volume: 'Volume',
+  namespace: 'Namespace',
+  podbox: 'Pod Box',
+  deployment: 'Deployment',
+  autoscale: 'Autoscale',
+};
+
+export interface GroupStyleMeta {
+  kind: GroupKind;
+  label: string;
+  dashed: boolean;
+  strokeDash?: number[];
+  iconKey: string;
+}
+
+export const GROUP_STYLE_MAP: Record<GroupKind, GroupStyleMeta> = {
+  vpc: { kind: 'vpc', label: 'VPC Network', dashed: true, strokeDash: [8, 6], iconKey: 'cdn' },
+  'subnet-public': {
+    kind: 'subnet-public',
+    label: 'Public Subnet',
+    dashed: true,
+    strokeDash: [8, 6],
+    iconKey: 'loadbalancer',
+  },
+  'subnet-private': {
+    kind: 'subnet-private',
+    label: 'Private Subnet',
+    dashed: true,
+    strokeDash: [8, 6],
+    iconKey: 'firewall',
+  },
+  az: { kind: 'az', label: 'Availability Zone', dashed: true, strokeDash: [10, 6], iconKey: 'server' },
+  cluster: { kind: 'cluster', label: 'K8s Cluster', dashed: false, iconKey: 'k8s' },
+  'k8s-namespace': {
+    kind: 'k8s-namespace',
+    label: 'K8s Namespace',
+    dashed: true,
+    strokeDash: [6, 5],
+    iconKey: 'namespace',
+  },
+  'k8s-node': { kind: 'k8s-node', label: 'Worker Node', dashed: false, iconKey: 'compute' },
+  'k8s-pod-box': { kind: 'k8s-pod-box', label: 'K8s Pod Box', dashed: false, iconKey: 'podbox' },
 };
 
 export const CATALOG_GROUPS: CatalogGroup[] = [
@@ -256,6 +405,7 @@ export const CATALOG_GROUPS: CatalogGroup[] = [
     colorTheme: 'indigo',
     defaultWidth: 520,
     defaultHeight: 340,
+    iconKey: 'cdn',
   },
   {
     kind: 'subnet-public',
@@ -264,6 +414,7 @@ export const CATALOG_GROUPS: CatalogGroup[] = [
     colorTheme: 'sky',
     defaultWidth: 320,
     defaultHeight: 220,
+    iconKey: 'loadbalancer',
   },
   {
     kind: 'subnet-private',
@@ -272,6 +423,16 @@ export const CATALOG_GROUPS: CatalogGroup[] = [
     colorTheme: 'emerald',
     defaultWidth: 320,
     defaultHeight: 220,
+    iconKey: 'firewall',
+  },
+  {
+    kind: 'az',
+    label: 'Availability Zone',
+    defaultMeta: 'ap-southeast-1a',
+    colorTheme: 'slate',
+    defaultWidth: 420,
+    defaultHeight: 280,
+    iconKey: 'server',
   },
   {
     kind: 'cluster',
@@ -280,6 +441,38 @@ export const CATALOG_GROUPS: CatalogGroup[] = [
     colorTheme: 'violet',
     defaultWidth: 460,
     defaultHeight: 300,
+    provider: 'k8s',
+    iconKey: 'k8s',
+  },
+  {
+    kind: 'k8s-namespace',
+    label: 'K8s Namespace',
+    defaultMeta: 'production',
+    colorTheme: 'indigo',
+    defaultWidth: 440,
+    defaultHeight: 290,
+    provider: 'k8s',
+    iconKey: 'namespace',
+  },
+  {
+    kind: 'k8s-node',
+    label: 'Worker Node',
+    defaultMeta: '4 vCPU · 16GB',
+    colorTheme: 'amber',
+    defaultWidth: 380,
+    defaultHeight: 260,
+    provider: 'k8s',
+    iconKey: 'compute',
+  },
+  {
+    kind: 'k8s-pod-box',
+    label: 'K8s Pod Box',
+    defaultMeta: 'App + Sidecar',
+    colorTheme: 'sky',
+    defaultWidth: 260,
+    defaultHeight: 220,
+    provider: 'k8s',
+    iconKey: 'podbox',
   },
 ];
 
@@ -699,9 +892,29 @@ export const CATALOG_COMPONENTS: CatalogComponent[] = [
     iconKey: 'loadbalancer',
   },
   {
+    id: 'k8s-deployment',
+    label: 'K8s Deployment',
+    defaultSublabel: 'Rolling Update',
+    provider: 'k8s',
+    category: 'compute',
+    colorTheme: 'indigo',
+    iconKey: 'deployment',
+    defaultStackCount: 3,
+  },
+  {
     id: 'k8s-pod',
     label: 'K8s Pod',
     defaultSublabel: 'Replica x3',
+    provider: 'k8s',
+    category: 'compute',
+    colorTheme: 'sky',
+    iconKey: 'container',
+    defaultStackCount: 3,
+  },
+  {
+    id: 'k8s-container',
+    label: 'Container',
+    defaultSublabel: 'App / Sidecar',
     provider: 'k8s',
     category: 'compute',
     colorTheme: 'sky',
@@ -710,11 +923,29 @@ export const CATALOG_COMPONENTS: CatalogComponent[] = [
   {
     id: 'k8s-config',
     label: 'ConfigMap',
-    defaultSublabel: 'Env & Secret',
+    defaultSublabel: 'Env & Config',
     provider: 'k8s',
     category: 'security',
     colorTheme: 'slate',
     iconKey: 'config',
+  },
+  {
+    id: 'k8s-secret',
+    label: 'K8s Secret',
+    defaultSublabel: 'TLS & Credentials',
+    provider: 'k8s',
+    category: 'security',
+    colorTheme: 'rose',
+    iconKey: 'auth',
+  },
+  {
+    id: 'k8s-hpa',
+    label: 'HPA Autoscale',
+    defaultSublabel: 'CPU 70% · 2-10',
+    provider: 'k8s',
+    category: 'compute',
+    colorTheme: 'violet',
+    iconKey: 'autoscale',
   },
   {
     id: 'k8s-pvc',

@@ -26,25 +26,30 @@ node <skill-dir>/scripts/infrasketch.mjs catalog --json
 ## Container Groups (`groups[]`)
 
 Minimum dimensions enforced on import/validation: `160 x 120`.
-Containers with `kind !== "cluster"` render with a dashed hand-drawn border; `cluster` renders with a solid hand-drawn border.
+Containers render their title pill inside top-left (`x + 10, y + 8`) and optionally accept `stackCount` (`1..99`), `layout` (`"free" | "vstack" | "hstack" | "grid"`), and `collapsed` (`boolean`).
+`cluster`, `k8s-node`, and `k8s-pod-box` render with a solid border; `vpc`, `subnet-*`, `az`, and `k8s-namespace` render with a dashed border.
 
 | `kind` | Default Label | Default `meta` | Default `colorTheme` | Default Size (`w x h`) |
 | :--- | :--- | :--- | :--- | :--- |
 | `vpc` | `VPC Network` | `10.0.0.0/16` | `indigo` | `520 x 340` |
 | `subnet-public` | `Public Subnet` | `10.0.1.0/24` | `sky` | `320 x 220` |
 | `subnet-private` | `Private Subnet` | `10.0.2.0/24` | `emerald` | `320 x 220` |
+| `az` | `Availability Zone` | `ap-southeast-1a` | `slate` | `420 x 280` |
 | `cluster` | `K8s Cluster` | `us-east-1` | `violet` | `460 x 300` |
+| `k8s-namespace` | `K8s Namespace` | `production` | `indigo` | `440 x 290` |
+| `k8s-node` | `Worker Node` | `4 vCPU · 16GB` | `amber` | `380 x 260` |
+| `k8s-pod-box` | `K8s Pod Box` | `App + Sidecar` | `sky` | `260 x 220` |
 
 ---
 
 ## Icon Keys (`iconKey`)
 
-All 22 valid vector icon keys:
-`client`, `server`, `database`, `nosql`, `loadbalancer`, `cache`, `queue`, `stream`, `notify`, `storage`, `cdn`, `firewall`, `auth`, `dns`, `compute`, `lambda`, `apigw`, `container`, `k8s`, `analytics`, `config`, `volume`
+All 26 valid vector icon keys:
+`client`, `server`, `database`, `nosql`, `loadbalancer`, `cache`, `queue`, `stream`, `notify`, `storage`, `cdn`, `firewall`, `auth`, `dns`, `compute`, `lambda`, `apigw`, `container`, `k8s`, `analytics`, `config`, `volume`, `namespace`, `podbox`, `deployment`, `autoscale`
 
 ---
 
-## Components (`nodes[]`) — 48 Catalog Entries
+## Components (`nodes[]`) — 52 Catalog Entries
 
 Default node size: `184 x 76` (minimum: `110 x 60`).
 
@@ -117,8 +122,12 @@ Default node size: `184 x 76` (minimum: `110 x 60`).
 | :--- | :--- | :--- | :--- | :--- |
 | `k8s-ingress` | `K8s Ingress` | `NGINX Controller` | `apigw` | `violet` |
 | `k8s-service` | `K8s Service` | `ClusterIP` | `loadbalancer` | `indigo` |
+| `k8s-deployment` | `K8s Deployment` | `Rolling Update` | `deployment` | `indigo` |
 | `k8s-pod` | `K8s Pod` | `Replica x3` | `container` | `sky` |
-| `k8s-config` | `ConfigMap` | `Env & Secret` | `config` | `slate` |
+| `k8s-container` | `Container` | `App / Sidecar` | `container` | `sky` |
+| `k8s-config` | `ConfigMap` | `Env & Config` | `config` | `slate` |
+| `k8s-secret` | `K8s Secret` | `TLS & Credentials` | `auth` | `rose` |
+| `k8s-hpa` | `HPA Autoscale` | `CPU 70% · 2-10` | `autoscale` | `violet` |
 | `k8s-pvc` | `Persistent Vol` | `SSD 100GB` | `volume` | `emerald` |
 
 ---

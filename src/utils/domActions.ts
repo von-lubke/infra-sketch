@@ -30,3 +30,42 @@ export const nonPassiveWheel: Action<HTMLElement, (e: WheelEvent) => void> = (no
     },
   };
 };
+
+export interface GestureLikeEvent extends Event {
+  scale: number;
+  clientX: number;
+  clientY: number;
+}
+
+export interface PinchGestureHandlers {
+  onStart?: (e: GestureLikeEvent) => void;
+  onChange?: (e: GestureLikeEvent) => void;
+  onEnd?: (e: GestureLikeEvent) => void;
+}
+
+/**
+ * Listens for Safari macOS trackpad gesturestart/gesturechange/gestureend events with passive: false
+ * so pinching on the canvas zooms the diagram instead of zooming the browser page.
+ */
+export const nonPassivePinchGesture: Action<HTMLElement, PinchGestureHandlers> = (
+  node,
+  handlers
+) => {
+  let current = handlers;
+  const onStart = (e: Event) => current.onStart?.(e as GestureLikeEvent);
+  const onChange = (e: Event) => current.onChange?.(e as GestureLikeEvent);
+  const onEnd = (e: Event) => current.onEnd?.(e as GestureLikeEvent);
+  node.addEventListener('gesturestart', onStart, { passive: false });
+  node.addEventListener('gesturechange', onChange, { passive: false });
+  node.addEventListener('gestureend', onEnd, { passive: false });
+  return {
+    update(next) {
+      current = next;
+    },
+    destroy() {
+      node.removeEventListener('gesturestart', onStart);
+      node.removeEventListener('gesturechange', onChange);
+      node.removeEventListener('gestureend', onEnd);
+    },
+  };
+};

@@ -11,27 +11,68 @@
   import {
     CATALOG_COMPONENTS,
     CATALOG_GROUPS,
-    COLOR_THEMES,
     PROVIDER_LABELS,
+    getColorTheme,
   } from '../data/catalog';
-  import type { CatalogComponent, CatalogGroup, Provider } from '../types/diagram';
+  import type { ThemeMode } from '../stores/theme';
+  import type {
+    CatalogComponent,
+    CatalogGroup,
+    DiagramDocument,
+    Provider,
+    Selection,
+    SelectionItem,
+  } from '../types/diagram';
   import { nonPassiveWheel } from '../utils/domActions';
   import InfraIcon from './InfraIcon.svelte';
+  import LayersPanel from './LayersPanel.svelte';
+  import StencilPanel from './StencilPanel.svelte';
+  import type { Stencil } from '../stores/stencilStorage';
 
   interface Props {
     collapsed: boolean;
+    doc?: DiagramDocument;
+    selection?: Selection;
     onToggleCollapse: () => void;
     onQuickAddNode: (component: CatalogComponent) => void;
     onQuickAddGroup: (group: CatalogGroup) => void;
     onQuickAddText: (variant: 'note' | 'text') => void;
+    onSelectLayerItem?: (item: SelectionItem, additive: boolean) => void;
+    onFocusLayerItem?: (kind: 'group' | 'node' | 'text', id: string) => void;
+    onToggleGroupCollapse?: (groupId: string) => void;
+    onToggleItemLock?: (kind: 'group' | 'node' | 'text', id: string) => void;
+    onReparentItem?: (
+      kind: 'group' | 'node' | 'text',
+      id: string,
+      targetParentId: string | undefined
+    ) => void;
+    stencils?: Stencil[];
+    onSaveStencil?: (name: string) => boolean;
+    onInsertStencil?: (id: string) => void;
+    onRenameStencil?: (id: string, name: string) => void;
+    onDeleteStencil?: (id: string) => void;
+    themeMode?: ThemeMode;
   }
 
   let {
     collapsed,
+    doc,
+    selection = [],
     onToggleCollapse,
     onQuickAddNode,
     onQuickAddGroup,
     onQuickAddText,
+    onSelectLayerItem,
+    onFocusLayerItem,
+    onToggleGroupCollapse,
+    onToggleItemLock,
+    onReparentItem,
+    stencils = [],
+    onSaveStencil,
+    onInsertStencil,
+    onRenameStencil,
+    onDeleteStencil,
+    themeMode = 'light',
   }: Props = $props();
 
   const PROVIDER_TABS: Array<Provider | 'all'> = ['all', 'generic', 'aws', 'gcp', 'azure', 'k8s'];
@@ -45,8 +86,12 @@
     left: number;
   }
 
+  let sidebarMode = $state<'catalog' | 'layers' | 'stencils'>('catalog');
   let search = $state('');
   let activeProvider = $state<Provider | 'all'>('all');
+  const layerCount = $derived(
+    doc ? doc.groups.length + doc.nodes.length + doc.texts.length : 0
+  );
   let canScrollLeft = $state(false);
   let canScrollRight = $state(false);
   let isDraggingTabs = $state(false);
@@ -232,10 +277,17 @@
 
   const filteredGroups = $derived.by(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return CATALOG_GROUPS;
-    return CATALOG_GROUPS.filter(
-      (g) => g.label.toLowerCase().includes(q) || g.defaultMeta.toLowerCase().includes(q)
-    );
+    return CATALOG_GROUPS.filter((g) => {
+      if (activeProvider === 'k8s' && g.provider !== 'k8s') return false;
+      if (activeProvider !== 'all' && activeProvider !== 'k8s' && g.provider) return false;
+      if (!q) return true;
+      return (
+        g.label.toLowerCase().includes(q) ||
+        g.defaultMeta.toLowerCase().includes(q) ||
+        g.kind.toLowerCase().includes(q) ||
+        (g.provider ?? '').toLowerCase().includes(q)
+      );
+    });
   });
 
   function handleDragStartNode(e: DragEvent, component: CatalogComponent) {
@@ -283,7 +335,7 @@
       class="flex-1 w-full overflow-y-auto scrollbar-none flex flex-col items-center gap-1.5 pb-2"
     >
       {#each GENERIC_COMPONENTS as comp (comp.id)}
-        {@const theme = COLOR_THEMES[comp.colorTheme]}
+        {@const theme = getColorTheme(comp.colorTheme, themeMode)}
         <button
           type="button"
           draggable={true}
@@ -361,21 +413,64 @@
   {/if}
 {:else}
   <aside class="w-[264px] shrink-0 bg-white border-r border-slate-200 flex flex-col h-full z-20">
-    <!-- Header + Search + Provider Filter -->
-    <div class="p-4 border-b border-slate-200 space-y-3">
-      <div class="flex items-center justify-between">
-        <span class="text-xs font-semibold text-slate-800">Katalog Komponen</span>
+    <!-- Top Header + Optional Catalog/Layers Switcher -->
+    <div class="px-4 pt-3.5 pb-3 border-b border-slate-200 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        {#if doc}
+          <div class="flex-1 grid grid-cols-3 gap-0.5 p-0.5 bg-slate-100 rounded-lg">
+            <button
+              type="button"
+              aria-pressed={sidebarMode === 'catalog'}
+              onclick={() => (sidebarMode = 'catalog')}
+              class={`flex items-center justify-center gap-1 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer ${
+                sidebarMode === 'catalog'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <span>Katalog</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={sidebarMode === 'layers'}
+              onclick={() => (sidebarMode = 'layers')}
+              class={`flex items-center justify-center gap-1 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer ${
+                sidebarMode === 'layers'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <span>Layers</span>
+              <span class="text-[10px] font-mono text-slate-400 tabular-nums">{layerCount}</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={sidebarMode === 'stencils'}
+              onclick={() => (sidebarMode = 'stencils')}
+              class={`flex items-center justify-center gap-1 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer ${
+                sidebarMode === 'stencils'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <span>Stensil</span>
+            </button>
+          </div>
+        {:else}
+          <span class="text-xs font-semibold text-slate-800">Katalog Komponen</span>
+        {/if}
         <button
           type="button"
           onclick={onToggleCollapse}
           title="Sembunyikan Sidebar"
           aria-label="Sembunyikan sidebar katalog"
-          class="p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-md transition-colors cursor-pointer"
+          class="p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-md transition-colors cursor-pointer shrink-0"
         >
           <PanelLeftClose class="w-4 h-4" />
         </button>
       </div>
 
+      {#if sidebarMode === 'catalog' || !doc}
       <div class="relative">
         <Search class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
@@ -462,8 +557,30 @@
           </div>
         {/if}
       </div>
+      {/if}
     </div>
 
+    {#if sidebarMode === 'stencils' && doc && onSaveStencil && onInsertStencil && onRenameStencil && onDeleteStencil}
+      <StencilPanel
+        {stencils}
+        {selection}
+        onSaveSelection={onSaveStencil}
+        onInsert={onInsertStencil}
+        onRename={onRenameStencil}
+        onDelete={onDeleteStencil}
+      />
+    {:else if sidebarMode === 'layers' && doc && onSelectLayerItem && onFocusLayerItem && onToggleGroupCollapse && onToggleItemLock && onReparentItem}
+      <LayersPanel
+        {doc}
+        {selection}
+        {themeMode}
+        onSelectItem={onSelectLayerItem}
+        onFocusItem={onFocusLayerItem}
+        {onToggleGroupCollapse}
+        {onToggleItemLock}
+        {onReparentItem}
+      />
+    {:else}
     <!-- Scrollable Component Catalog -->
     <div class="flex-1 overflow-y-auto p-4 space-y-5">
       <!-- Container Groups -->
@@ -475,7 +592,7 @@
           </div>
           <div class="grid grid-cols-2 gap-2">
             {#each filteredGroups as group (group.kind)}
-              {@const theme = COLOR_THEMES[group.colorTheme]}
+              {@const theme = getColorTheme(group.colorTheme, themeMode)}
               <button
                 type="button"
                 draggable={true}
@@ -484,11 +601,22 @@
                 title={`Seret atau klik untuk menambah ${group.label}`}
                 class="group flex flex-col items-start gap-1.5 p-2.5 rounded-lg border border-dashed border-slate-300 hover:border-indigo-400 hover:bg-slate-50/90 text-left transition-colors cursor-grab active:cursor-grabbing"
               >
-                <div
-                  class="w-7 h-7 rounded-md flex items-center justify-center shrink-0"
-                  style={`background-color: ${theme.iconBg}; color: ${theme.iconColor};`}
-                >
-                  <SquareDashed class="w-4 h-4" />
+                <div class="flex items-center justify-between w-full">
+                  <div
+                    class="w-7 h-7 rounded-md flex items-center justify-center shrink-0"
+                    style={`background-color: ${theme.iconBg}; color: ${theme.iconColor};`}
+                  >
+                    {#if group.iconKey}
+                      <InfraIcon iconKey={group.iconKey} size={16} />
+                    {:else}
+                      <SquareDashed class="w-4 h-4" />
+                    {/if}
+                  </div>
+                  {#if group.provider}
+                    <span class="text-[10px] text-slate-400 font-medium">
+                      {PROVIDER_LABELS[group.provider]}
+                    </span>
+                  {/if}
                 </div>
                 <div class="min-w-0 w-full">
                   <div class="text-xs font-medium text-slate-800 truncate">{group.label}</div>
@@ -569,7 +697,7 @@
         {:else}
           <div class="grid grid-cols-2 gap-2">
             {#each filteredComponents as comp (comp.id)}
-              {@const theme = COLOR_THEMES[comp.colorTheme]}
+              {@const theme = getColorTheme(comp.colorTheme, themeMode)}
               <button
                 type="button"
                 draggable={true}
@@ -599,6 +727,7 @@
         {/if}
       </section>
     </div>
+    {/if}
 
     <footer
       aria-label="Informasi versi aplikasi"

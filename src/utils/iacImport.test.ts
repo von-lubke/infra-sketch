@@ -155,18 +155,101 @@ describe('iacImport', () => {
     expect(val.warnings).toEqual([]);
   });
 
-  it('imports multi-document Kubernetes YAML with Ingress, Service selector, ConfigMap, and PVC links', () => {
+  it('imports multi-document Kubernetes YAML with k8s-namespace, replica stackCount, Ingress, Service selector, ConfigMap, and PVC links', () => {
     const res = importIacYaml(SAMPLE_K8S, { format: 'auto', direction: 'LR' });
     expect(res.ok).toBe(true);
     if (!res.ok) return;
 
     expect(res.detectedFormat).toBe('k8s');
     expect(res.doc.groups).toHaveLength(1);
-    expect(res.doc.groups[0].kind).toBe('cluster');
+    expect(res.doc.groups[0].kind).toBe('k8s-namespace');
     // Client + Ingress + Service + Deployment + ConfigMap + PVC = 6 nodes
     expect(res.doc.nodes).toHaveLength(6);
+    const deployNode = res.doc.nodes.find((n) => n.label === 'order-api');
+    expect(deployNode?.type).toBe('k8s-deployment');
+    expect(deployNode?.stackCount).toBe(3);
     // Client->Ingress, Ingress->Svc, Svc->Pod, Pod->PVC, Pod->ConfigMap = 5 edges
     expect(res.doc.edges).toHaveLength(5);
+
+    const val = validateDiagramJson(JSON.stringify(res.doc));
+    expect(val.ok).toBe(true);
+    expect(val.errors).toEqual([]);
+    expect(val.warnings).toEqual([]);
+  });
+
+  it('wraps multi-container K8s Pods inside a stacked k8s-pod-box group with HPA & Secret links', () => {
+    const multiContainerK8s = `
+apiVersion: v1
+kind: Service
+metadata:
+  name: checkout-svc
+  namespace: shop
+spec:
+  ports:
+    - port: 8080
+  selector:
+    app: checkout
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: checkout-api
+  namespace: shop
+spec:
+  replicas: 4
+  template:
+    metadata:
+      labels:
+        app: checkout
+    spec:
+      initContainers:
+        - name: db-migrate
+          image: ghcr.io/acme/migrate:1.0
+      containers:
+        - name: app
+          image: ghcr.io/acme/checkout:2.0
+          envFrom:
+            - secretRef:
+                name: checkout-secret
+        - name: envoy-sidecar
+          image: envoyproxy/envoy:v1.30
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: checkout-secret
+  namespace: shop
+type: Opaque
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: checkout-hpa
+  namespace: shop
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: checkout-api
+  minReplicas: 2
+  maxReplicas: 10
+`;
+    const res = importIacYaml(multiContainerK8s, { format: 'k8s', direction: 'LR' });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    const nsGroup = res.doc.groups.find((g) => g.kind === 'k8s-namespace');
+    const podBox = res.doc.groups.find((g) => g.kind === 'k8s-pod-box');
+    expect(nsGroup).toBeDefined();
+    expect(podBox).toBeDefined();
+    expect(podBox?.parentId).toBe(nsGroup?.id);
+    expect(podBox?.stackCount).toBe(4);
+
+    const podContainers = res.doc.nodes.filter((n) => n.parentId === podBox?.id);
+    expect(podContainers).toHaveLength(3);
+    expect(podContainers.every((n) => n.type === 'k8s-container')).toBe(true);
+    expect(res.doc.edges.some((e) => e.targetKind === 'group' && e.targetId === podBox?.id)).toBe(true);
+    expect(res.doc.edges.some((e) => e.sourceKind === 'group' && e.sourceId === podBox?.id)).toBe(true);
 
     const val = validateDiagramJson(JSON.stringify(res.doc));
     expect(val.ok).toBe(true);

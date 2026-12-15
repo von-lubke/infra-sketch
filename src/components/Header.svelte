@@ -9,7 +9,9 @@
   import FolderOpen from '@lucide/svelte/icons/folder-open';
   import Import from '@lucide/svelte/icons/import';
   import Layers from '@lucide/svelte/icons/layers';
+  import Moon from '@lucide/svelte/icons/moon';
   import Pencil from '@lucide/svelte/icons/pencil';
+  import Sun from '@lucide/svelte/icons/sun';
   import Share from '@lucide/svelte/icons/share';
   import { ARCHITECTURE_TEMPLATES, type ArchitectureTemplate } from '../data/templates';
   import type { DiagramRecord } from '../types/diagram';
@@ -29,6 +31,8 @@
     onExportJson: () => void;
     onOpenExportModal: () => void;
     hasElements: boolean;
+    theme?: 'light' | 'dark';
+    onToggleTheme?: () => void;
   }
 
   let {
@@ -45,6 +49,8 @@
     onExportJson,
     onOpenExportModal,
     hasElements,
+    theme = 'light',
+    onToggleTheme,
   }: Props = $props();
 
   let breadcrumbOpen = $state(false);
@@ -289,6 +295,21 @@
 
   <!-- Zone 2: Minimal 2-Action Right Cluster (Import ▾ + Export) -->
   <div class="flex items-center gap-2 shrink-0">
+    {#if onToggleTheme}
+      <button
+        type="button"
+        onclick={onToggleTheme}
+        aria-label={theme === 'dark' ? 'Aktifkan mode terang' : 'Aktifkan mode gelap'}
+        title={theme === 'dark' ? 'Mode terang' : 'Mode gelap'}
+        class="p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+      >
+        {#if theme === 'dark'}
+          <Sun class="w-4 h-4" />
+        {:else}
+          <Moon class="w-4 h-4" />
+        {/if}
+      </button>
+    {/if}
     <input
       bind:this={fileInputEl}
       type="file"

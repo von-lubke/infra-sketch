@@ -413,6 +413,9 @@ function summarizeHierarchy(doc: DiagramDocument) {
       kind: g.kind,
       label: g.label,
       meta: g.meta,
+      ...(g.stackCount && g.stackCount > 1 ? { stackCount: g.stackCount } : {}),
+      ...(g.layout && g.layout !== 'free' ? { layout: g.layout } : {}),
+      ...(g.collapsed ? { collapsed: true } : {}),
       parentId: g.parentId ?? null,
       box: { x: g.x, y: g.y, width: g.width, height: g.height },
       colorTheme: g.colorTheme,
@@ -423,6 +426,7 @@ function summarizeHierarchy(doc: DiagramDocument) {
       provider: n.provider,
       label: n.label,
       sublabel: n.sublabel,
+      ...(n.stackCount && n.stackCount > 1 ? { stackCount: n.stackCount } : {}),
       parentId: n.parentId ?? null,
       box: { x: n.x, y: n.y, width: n.width, height: n.height },
       colorTheme: n.colorTheme,
@@ -442,6 +446,7 @@ function summarizeHierarchy(doc: DiagramDocument) {
       routing: e.routing,
       lineStyle: e.lineStyle,
       arrowHead: e.arrowHead,
+      animated: Boolean(e.animated),
     })),
   };
 }
@@ -479,14 +484,18 @@ function handleInspect(positional: string[], flags: Record<string, string | bool
   }
   console.log(`Groups (${info.groups.length}):`);
   for (const g of info.groups) {
+    const stackTag = g.stackCount ? ` x${g.stackCount}` : '';
+    const layoutTag = g.layout ? ` ${g.layout}` : '';
+    const collapsedTag = g.collapsed ? ' collapsed' : '';
     console.log(
-      `  - ${g.id} [${g.kind}] "${g.label}" (${g.box.x},${g.box.y} ${g.box.width}x${g.box.height})${g.parentId ? ` in ${g.parentId}` : ''}`
+      `  - ${g.id} [${g.kind}${stackTag}${layoutTag}${collapsedTag}] "${g.label}" (${g.box.x},${g.box.y} ${g.box.width}x${g.box.height})${g.parentId ? ` in ${g.parentId}` : ''}`
     );
   }
   console.log(`Nodes (${info.nodes.length}):`);
   for (const n of info.nodes) {
+    const stackTag = n.stackCount ? ` x${n.stackCount}` : '';
     console.log(
-      `  - ${n.id} [${n.type}] "${n.label}" (${n.box.x},${n.box.y} ${n.box.width}x${n.box.height})${n.parentId ? ` in ${n.parentId}` : ''}`
+      `  - ${n.id} [${n.type}${stackTag}] "${n.label}" (${n.box.x},${n.box.y} ${n.box.width}x${n.box.height})${n.parentId ? ` in ${n.parentId}` : ''}`
     );
   }
   console.log(`Texts (${info.texts.length}):`);
@@ -609,7 +618,7 @@ Usage:
 
 Commands:
   catalog [--provider all|generic|aws|gcp|azure|k8s] [--json]
-      List available container kinds, 48 component IDs, themes, icons, and default sizes.
+      List available container kinds, ${CATALOG_COMPONENTS.length} component IDs, themes, icons, and default sizes.
 
   templates [--id <template-id>] [-o <output.infrasketch.json>] [--json]
       List built-in starter templates or export one as a JSON document.

@@ -4,7 +4,17 @@ export type ColorTheme = 'slate' | 'indigo' | 'emerald' | 'amber' | 'rose' | 'sk
 
 export type AnchorSide = 'top' | 'right' | 'bottom' | 'left';
 
-export type GroupKind = 'vpc' | 'subnet-public' | 'subnet-private' | 'cluster';
+export type GroupKind =
+  | 'vpc'
+  | 'subnet-public'
+  | 'subnet-private'
+  | 'az'
+  | 'cluster'
+  | 'k8s-namespace'
+  | 'k8s-node'
+  | 'k8s-pod-box';
+
+export type GroupLayoutMode = 'free' | 'vstack' | 'hstack' | 'grid';
 
 export type ToolMode = 'select' | 'pan' | 'connect' | 'text';
 
@@ -33,6 +43,7 @@ export interface CatalogComponent {
   category: 'compute' | 'network' | 'storage' | 'data' | 'security';
   colorTheme: ColorTheme;
   iconKey: string;
+  defaultStackCount?: number;
 }
 
 export interface CatalogGroup {
@@ -42,6 +53,9 @@ export interface CatalogGroup {
   colorTheme: ColorTheme;
   defaultWidth: number;
   defaultHeight: number;
+  provider?: Provider;
+  iconKey?: string;
+  defaultStackCount?: number;
 }
 
 export interface InfraNode {
@@ -57,6 +71,7 @@ export interface InfraNode {
   height: number;
   colorTheme: ColorTheme;
   seed: number;
+  stackCount?: number;
   parentId?: string;
   locked?: boolean;
 }
@@ -72,6 +87,9 @@ export interface InfraGroup {
   height: number;
   colorTheme: ColorTheme;
   seed: number;
+  stackCount?: number;
+  layout?: GroupLayoutMode;
+  collapsed?: boolean;
   parentId?: string;
   locked?: boolean;
 }
@@ -104,6 +122,8 @@ export interface InfraEdge {
   arrowHead: ArrowHeadMode;
   colorTheme: ColorTheme;
   seed: number;
+  /** Show animated traffic-flow dots from source to target. */
+  animated?: boolean;
   /** Legacy v1 fields accepted on import */
   curveType?: 'curved' | 'straight';
   bidirectional?: boolean;

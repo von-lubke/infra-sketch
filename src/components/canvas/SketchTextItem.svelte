@@ -2,13 +2,15 @@
 
 <script lang="ts">
   import Lock from '@lucide/svelte/icons/lock';
-  import { COLOR_THEMES } from '../../data/catalog';
+  import { getColorTheme } from '../../data/catalog';
+  import type { ThemeMode } from '../../stores/theme';
   import type { InfraText } from '../../types/diagram';
   import { generateNoteSketchPaths } from '../../utils/roughSvg';
   import type { ResizeCorner } from './canvasTypes';
 
   interface Props {
     item: InfraText;
+    themeMode?: ThemeMode;
     isSelected: boolean;
     showResizeHandles: boolean;
     onPointerDown: (e: PointerEvent, item: InfraText) => void;
@@ -19,6 +21,7 @@
 
   let {
     item,
+    themeMode = 'light',
     isSelected,
     showResizeHandles,
     onPointerDown,
@@ -28,7 +31,10 @@
   }: Props = $props();
 
   const clipId = $props.id();
-  const theme = $derived(COLOR_THEMES[item.colorTheme] ?? COLOR_THEMES.amber);
+  const isDark = $derived(themeMode === 'dark');
+  const theme = $derived(getColorTheme(item.colorTheme, themeMode));
+  const selectionStroke = $derived(isDark ? '#818cf8' : '#4f46e5');
+  const handleFill = $derived(isDark ? '#1e2636' : '#ffffff');
   const paths = $derived(
     item.variant === 'note'
       ? generateNoteSketchPaths(item.width, item.height, theme.fill, theme.stroke, item.seed)
@@ -83,7 +89,7 @@
         <text
           x={padX}
           y={padY + 12 + idx * 18}
-          fill={item.variant === 'note' ? '#0f172a' : theme.stroke}
+          fill={item.variant === 'note' ? (isDark ? '#fef3c7' : '#0f172a') : theme.stroke}
           font-size={13}
           style="font-family: var(--font-sketch);"
           class="select-none"
@@ -108,7 +114,7 @@
       height={item.height + 8}
       rx={10}
       fill="none"
-      stroke="#4f46e5"
+      stroke={selectionStroke}
       stroke-width={1.5}
       stroke-dasharray="5 3"
       class="pointer-events-none"
@@ -123,8 +129,8 @@
         width={9}
         height={9}
         rx={2}
-        fill="#ffffff"
-        stroke="#4f46e5"
+        fill={handleFill}
+        stroke={selectionStroke}
         stroke-width={1.8}
         style={`cursor: ${c.cursor};`}
         onpointerdown={(e) => onResizeStart(e, item, c.corner)}

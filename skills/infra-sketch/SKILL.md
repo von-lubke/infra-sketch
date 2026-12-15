@@ -19,7 +19,7 @@ Both outputs are useful together:
 Run with Node.js (v18+):
 
 ```bash
-# 1. Inspect available containers, 48 cloud components, themes, and icons
+# 1. Inspect available containers, 52 cloud components, themes, and icons
 node <skill-dir>/scripts/infrasketch.mjs catalog [--provider all|generic|aws|gcp|azure|k8s] [--json]
 
 # 2. List or export one of the 5 starter templates as a baseline
@@ -145,11 +145,15 @@ Write a complete v2 `DiagramDocument`:
 #### Schema Rules
 - **Unique IDs**: Every `group`, `node`, `text`, and `edge` must have a unique string `id` (`grp-*`, `node-*`, `txt-*`, `edge-*`).
 - **Required arrays**: `groups` (optional on legacy v1, always include in v2), `nodes`, `texts` (may be `[]`), `edges`.
-- **Groups (`kind`)**: `"vpc"` | `"subnet-public"` | `"subnet-private"` | `"cluster"`. Minimum `width: 160`, `height: 120`.
+- **Groups (`kind`)**: `"vpc"` | `"subnet-public"` | `"subnet-private"` | `"az"` | `"cluster"` | `"k8s-namespace"` | `"k8s-node"` | `"k8s-pod-box"`. Minimum `width: 160`, `height: 120`.
+  - Optional `stackCount?: number` (`1..99`) renders stacked frames and a `×N` badge.
+  - Optional `layout?: "free" | "vstack" | "hstack" | "grid"` auto-arranges direct children inside the container and fits its size.
+  - Optional `collapsed?: boolean` folds the container into a compact summary card while redirecting external edges cleanly to the collapsed container.
 - **Nodes**:
   - `provider`: `"generic"` | `"aws"` | `"gcp"` | `"azure"` | `"k8s"`.
-  - `type`: Prefer one of the 48 catalog component IDs in [references/catalog.md](./references/catalog.md) (custom string allowed, triggers warning).
-  - `iconKey`: Must be one of the 22 valid icon keys in [references/catalog.md](./references/catalog.md).
+  - `type`: Prefer one of the 52 catalog component IDs in [references/catalog.md](./references/catalog.md) (custom string allowed, triggers warning).
+  - `iconKey`: Must be one of the 26 valid icon keys in [references/catalog.md](./references/catalog.md).
+  - `stackCount` (optional): Integer `1..99`. Values `> 1` render stacked RoughJS cards behind the node and a `×N` replica badge (ideal for Kubernetes Pods/Deployments).
   - Minimum `width: 110`, `height: 60` (default: `184 x 76`).
 - **Texts**:
   - `variant`: `"note"` (sticky note with sketch border) or `"text"` (borderless annotation). Supports `\n` multi-line text.
@@ -158,6 +162,7 @@ Write a complete v2 `DiagramDocument`:
   - `sourceKind` / `targetKind`: `"node"` (default) or `"group"`. **Always set `"group"` when connecting to a container ID.**
   - `sourceAnchor` / `targetAnchor`: `"top"` | `"right"` | `"bottom"` | `"left"`.
   - `routing`: `"curved"` | `"straight"` | `"orthogonal"`.
+  - `animated?: boolean`: when `true`, draws moving traffic-flow dots from source to target (live in the editor, SMIL animation in exported SVG; PNG stays static). Use sparingly on the hot path.
   - `lineStyle`: `"solid"` (sync request/call) | `"dashed"` (async event, queue, cache, replication).
   - `arrowHead`: `"end"` | `"both"` | `"none"`.
   - Self-loops (`sourceKind === targetKind && sourceId === targetId`) are forbidden.
@@ -175,9 +180,9 @@ Follow these geometric rules so generated diagrams look clean and pass `validate
    - Horizontal column pitch: **at least `240`–`260` px** (`>= 56px` horizontal gap for edge labels).
    - Vertical row pitch: **at least `110`–`120` px** (`>= 34px` vertical gap).
 3. **Container Nesting & Padding**:
-   - Group titles (`label · meta`) render **above** the group's top border (`y - 8`).
-   - When nesting a `subnet-*` or `cluster` inside a `vpc`, leave **`>= 48px` top padding** inside the outer VPC (`child.y >= parent.y + 48`) and **`>= 24px` side/bottom padding** so inner group labels never touch the outer border.
-   - For nodes inside a container, leave `>= 24px` padding on left/right/bottom and `>= 20px` on top (`child.x >= parent.x + 24`, `child.x + child.width <= parent.x + parent.width - 24`, `child.y + child.height <= parent.y + parent.height - 24`).
+   - Group titles (`label · meta`) render as an **interior header pill** at top-left (`x + 10, y + 8`, height `24px`) inside the container's border, and optional `×N` stack badges sit at top-right (`y - 10`).
+   - When nesting a `subnet-*`, `az`, `cluster`, `k8s-namespace`, `k8s-node`, or `k8s-pod-box` inside a parent group, leave **`>= 52px` top padding** (`child.y >= parent.y + 52`) and **`>= 28px` side/bottom padding** (`>= 44px` when children have `stackCount > 1`) so inner header pills and badges never touch the outer border or header.
+   - For nodes inside a container, leave `>= 28px` padding on left/right/bottom and `>= 48px` on top (`child.x >= parent.x + 28`, `child.y >= parent.y + 48`, `child.x + child.width <= parent.x + parent.width - 28`, `child.y + child.height <= parent.y + parent.height - 28`).
    - Always set `parentId` on every element placed inside a group (and on nested subgroups).
 4. **Label Length Budget**:
    - Node text area is `width - 68` px (`116px` at default `width: 184`). Keep `label` concise (`<= 18` characters) and put instance types, ports, or engine versions in `sublabel` (e.g., `label: "Primary RDS"`, `sublabel: "PostgreSQL 16"`).

@@ -7,6 +7,7 @@ import {
 import type {
   ColorTheme,
   DiagramDocument,
+  EndpointKind,
   InfraEdge,
   InfraGroup,
   InfraNode,
@@ -17,6 +18,7 @@ import {
   computeSafeNodeWidth,
   type LayoutDirection,
 } from './autoLayout';
+import { normalizeStackCount } from './roughSvg';
 
 export type IacFormat = 'auto' | 'compose' | 'k8s';
 
@@ -85,6 +87,7 @@ function makeCatalogNode(params: {
   label: string;
   sublabel?: string;
   seed: number;
+  stackCount?: number;
   parentId?: string;
   iconKeyOverride?: string;
   colorThemeOverride?: ColorTheme;
@@ -92,6 +95,7 @@ function makeCatalogNode(params: {
 }): InfraNode {
   const comp = COMP_BY_ID.get(params.catalogId) ?? COMP_BY_ID.get('server')!;
   const label = params.label.trim() || comp.label;
+  const stackCount = normalizeStackCount(params.stackCount);
   return {
     id: params.id,
     type: comp.id,
@@ -105,6 +109,7 @@ function makeCatalogNode(params: {
     height: DEFAULT_NODE_HEIGHT,
     colorTheme: params.colorThemeOverride ?? comp.colorTheme,
     seed: params.seed,
+    ...(stackCount > 1 ? { stackCount } : {}),
     parentId: params.parentId,
   };
 }
@@ -426,18 +431,41 @@ function labelsMatchSelector(
   return keys.every((k) => String(labels[k]) === String(selector[k]));
 }
 
+interface K8sContainerMeta {
+  name: string;
+  image: string;
+  isInit: boolean;
+}
+
+function extractContainerList(rawList: unknown, isInit: boolean): K8sContainerMeta[] {
+  if (!Array.isArray(rawList)) return [];
+  const items: K8sContainerMeta[] = [];
+  for (const c of rawList) {
+    if (!isRecord(c)) continue;
+    const name = typeof c.name === 'string' && c.name.trim() ? c.name.trim() : isInit ? 'init' : 'app';
+    const image = formatImageTag(c.image);
+    items.push({ name, image, isInit });
+  }
+  return items;
+}
+
 function extractWorkloadMeta(res: K8sResource): {
   podSpec: Record<string, unknown> | undefined;
   podLabels: Record<string, unknown> | undefined;
+  replicas: number;
+  containers: K8sContainerMeta[];
   sublabel: string;
 } {
   const spec = isRecord(res.raw.spec) ? res.raw.spec : undefined;
   if (res.kind === 'Pod') {
     const meta = isRecord(res.raw.metadata) ? res.raw.metadata : undefined;
     const labels = meta && isRecord(meta.labels) ? meta.labels : undefined;
-    const containers = spec && Array.isArray(spec.containers) ? spec.containers : [];
-    const firstImg = isRecord(containers[0]) ? formatImageTag(containers[0].image) : '';
-    return { podSpec: spec, podLabels: labels, sublabel: firstImg || 'Pod' };
+    const containers = [
+      ...extractContainerList(spec?.initContainers, true),
+      ...extractContainerList(spec?.containers, false),
+    ];
+    const firstImg = containers.find((c) => !c.isInit)?.image ?? containers[0]?.image ?? '';
+    return { podSpec: spec, podLabels: labels, replicas: 1, containers, sublabel: firstImg || 'Pod' };
   }
 
   // CronJob nests jobTemplate.spec.template
@@ -451,12 +479,15 @@ function extractWorkloadMeta(res: K8sResource): {
   const tplLabels = tplMeta && isRecord(tplMeta.labels) ? tplMeta.labels : undefined;
   const podSpec = template && isRecord(template.spec) ? template.spec : undefined;
 
-  const containers = podSpec && Array.isArray(podSpec.containers) ? podSpec.containers : [];
-  const firstImg = isRecord(containers[0]) ? formatImageTag(containers[0].image) : '';
-  const replicas = typeof spec?.replicas === 'number' ? `${spec.replicas}x` : '';
-  const sublabel = [firstImg, replicas].filter(Boolean).join(' · ') || res.kind;
+  const containers = [
+    ...extractContainerList(podSpec?.initContainers, true),
+    ...extractContainerList(podSpec?.containers, false),
+  ];
+  const firstImg = containers.find((c) => !c.isInit)?.image ?? containers[0]?.image ?? '';
+  const replicas = normalizeStackCount(typeof spec?.replicas === 'number' ? spec.replicas : undefined);
+  const sublabel = firstImg || res.kind;
 
-  return { podSpec, podLabels: tplLabels, sublabel };
+  return { podSpec, podLabels: tplLabels, replicas, containers, sublabel };
 }
 
 function importKubernetesYaml(
@@ -504,26 +535,42 @@ function importKubernetesYaml(
     nsGroupId.set(ns, gid);
     groups.push({
       id: gid,
-      kind: 'cluster',
-      label: ns === 'default' ? 'K8s Cluster' : `Namespace: ${ns}`,
+      kind: 'k8s-namespace',
+      label: `Namespace: ${ns}`,
       meta: ns,
       x: 0,
       y: 0,
       width: 560,
       height: 360,
-      colorTheme: 'violet',
+      colorTheme: 'indigo',
       seed: seed++,
     });
   }
 
   const nodes: InfraNode[] = [];
-  const resNodeId = new Map<string, string>(); // `${ns}/${kindGroup}:${name}` -> nodeId
+  const resEndpoint = new Map<string, { id: string; kind: EndpointKind }>();
   const keyOf = (ns: string, cat: string, name: string) => `${ns}::${cat}::${name}`;
 
-  const WORKLOAD_KINDS = new Set(['Deployment', 'StatefulSet', 'DaemonSet', 'Pod', 'Job', 'CronJob']);
-  const workloads: Array<K8sResource & { nodeId: string }> = [];
+  const WORKLOAD_KINDS = new Set([
+    'Deployment',
+    'StatefulSet',
+    'DaemonSet',
+    'ReplicaSet',
+    'Pod',
+    'Job',
+    'CronJob',
+  ]);
+  const workloads: Array<
+    K8sResource & {
+      endpointId: string;
+      endpointKind: EndpointKind;
+      podSpec?: Record<string, unknown>;
+      podLabels?: Record<string, unknown>;
+    }
+  > = [];
   const services: Array<K8sResource & { nodeId: string }> = [];
   const ingresses: Array<K8sResource & { nodeId: string }> = [];
+  const hpas: Array<K8sResource & { nodeId: string }> = [];
 
   for (const r of resources) {
     if (r.kind === 'Namespace') continue;
@@ -534,7 +581,7 @@ function importKubernetesYaml(
       const spec = isRecord(r.raw.spec) ? r.raw.spec : {};
       const rules = Array.isArray(spec.rules) ? spec.rules : [];
       const firstHost = isRecord(rules[0]) && typeof rules[0].host === 'string' ? rules[0].host : '';
-      resNodeId.set(keyOf(r.namespace, 'Ingress', r.name), nid);
+      resEndpoint.set(keyOf(r.namespace, 'Ingress', r.name), { id: nid, kind: 'node' });
       nodes.push(
         makeCatalogNode({
           id: nid,
@@ -552,7 +599,7 @@ function importKubernetesYaml(
       const svcType = typeof spec.type === 'string' ? spec.type : 'ClusterIP';
       const ports = Array.isArray(spec.ports) ? spec.ports : [];
       const firstPort = isRecord(ports[0]) && ports[0].port !== undefined ? `:${String(ports[0].port)}` : '';
-      resNodeId.set(keyOf(r.namespace, 'Service', r.name), nid);
+      resEndpoint.set(keyOf(r.namespace, 'Service', r.name), { id: nid, kind: 'node' });
       nodes.push(
         makeCatalogNode({
           id: nid,
@@ -565,27 +612,93 @@ function importKubernetesYaml(
       );
       services.push({ ...r, nodeId: nid });
     } else if (WORKLOAD_KINDS.has(r.kind)) {
-      const nid = `node-wl-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`;
       const meta = extractWorkloadMeta(r);
-      resNodeId.set(keyOf(r.namespace, 'Workload', r.name), nid);
+      if (meta.containers.length > 1) {
+        const podBoxId = `grp-pod-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`;
+        groups.push({
+          id: podBoxId,
+          kind: 'k8s-pod-box',
+          label: r.name,
+          meta: r.kind,
+          x: 0,
+          y: 0,
+          width: 300,
+          height: 220,
+          colorTheme: 'sky',
+          seed: seed++,
+          ...(meta.replicas > 1 ? { stackCount: meta.replicas } : {}),
+          layout: 'vstack',
+          parentId,
+        });
+        meta.containers.forEach((c, idx) => {
+          nodes.push(
+            makeCatalogNode({
+              id: `node-ctr-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}-${sanitizeId(c.name)}-${idx}`,
+              catalogId: 'k8s-container',
+              label: c.name,
+              sublabel: c.isInit ? `init · ${c.image || 'container'}` : c.image || 'container',
+              seed: seed++,
+              parentId: podBoxId,
+              colorThemeOverride: c.isInit ? 'amber' : idx === 0 ? 'sky' : 'violet',
+            })
+          );
+        });
+        resEndpoint.set(keyOf(r.namespace, 'Workload', r.name), { id: podBoxId, kind: 'group' });
+        resEndpoint.set(keyOf(r.namespace, r.kind, r.name), { id: podBoxId, kind: 'group' });
+        workloads.push({
+          ...r,
+          endpointId: podBoxId,
+          endpointKind: 'group',
+          podSpec: meta.podSpec,
+          podLabels: meta.podLabels,
+        });
+      } else {
+        const nid = `node-wl-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`;
+        const isDeploy = r.kind === 'Deployment' || r.kind === 'StatefulSet' || r.kind === 'ReplicaSet';
+        resEndpoint.set(keyOf(r.namespace, 'Workload', r.name), { id: nid, kind: 'node' });
+        resEndpoint.set(keyOf(r.namespace, r.kind, r.name), { id: nid, kind: 'node' });
+        nodes.push(
+          makeCatalogNode({
+            id: nid,
+            catalogId: isDeploy ? 'k8s-deployment' : 'k8s-pod',
+            label: r.name,
+            sublabel: meta.sublabel,
+            seed: seed++,
+            stackCount: meta.replicas > 1 ? meta.replicas : undefined,
+            parentId,
+          })
+        );
+        workloads.push({
+          ...r,
+          endpointId: nid,
+          endpointKind: 'node',
+          podSpec: meta.podSpec,
+          podLabels: meta.podLabels,
+        });
+      }
+    } else if (r.kind === 'HorizontalPodAutoscaler') {
+      const nid = `node-hpa-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`;
+      const spec = isRecord(r.raw.spec) ? r.raw.spec : {};
+      const minR = typeof spec.minReplicas === 'number' ? spec.minReplicas : 1;
+      const maxR = typeof spec.maxReplicas === 'number' ? spec.maxReplicas : undefined;
       nodes.push(
         makeCatalogNode({
           id: nid,
-          catalogId: 'k8s-pod',
+          catalogId: 'k8s-hpa',
           label: r.name,
-          sublabel: meta.sublabel,
+          sublabel: maxR !== undefined ? `HPA ${minR}-${maxR}x` : 'HPA Autoscale',
           seed: seed++,
           parentId,
         })
       );
-      workloads.push({ ...r, nodeId: nid });
+      hpas.push({ ...r, nodeId: nid });
     } else if (r.kind === 'ConfigMap' || r.kind === 'Secret') {
       const nid = `node-cfg-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`;
-      resNodeId.set(keyOf(r.namespace, r.kind, r.name), nid);
+      resEndpoint.set(keyOf(r.namespace, r.kind, r.name), { id: nid, kind: 'node' });
       nodes.push(
         makeCatalogNode({
           id: nid,
-          catalogId: 'k8s-config',
+          catalogId: r.kind === 'Secret' ? 'k8s-secret' : 'k8s-config',
           label: r.name,
           sublabel: r.kind,
           seed: seed++,
@@ -597,7 +710,7 @@ function importKubernetesYaml(
       const spec = isRecord(r.raw.spec) ? r.raw.spec : {};
       const resReq = isRecord(spec.resources) && isRecord(spec.resources.requests) ? spec.resources.requests : {};
       const storageSize = typeof resReq.storage === 'string' ? resReq.storage : '';
-      resNodeId.set(keyOf(r.namespace, 'PVC', r.name), nid);
+      resEndpoint.set(keyOf(r.namespace, 'PVC', r.name), { id: nid, kind: 'node' });
       nodes.push(
         makeCatalogNode({
           id: nid,
@@ -617,22 +730,24 @@ function importKubernetesYaml(
   const seenEdges = new Set<string>();
   const addEdge = (
     srcId: string,
+    srcKind: EndpointKind,
     tgtId: string,
+    tgtKind: EndpointKind,
     label: string,
     lineStyle: 'solid' | 'dashed',
     colorTheme: ColorTheme
   ) => {
-    if (srcId === tgtId) return;
-    const key = `${srcId}->${tgtId}`;
+    if (srcKind === tgtKind && srcId === tgtId) return;
+    const key = `${srcKind}:${srcId}->${tgtKind}:${tgtId}`;
     if (seenEdges.has(key)) return;
     seenEdges.add(key);
     edges.push({
       id: `edge-${edges.length + 1}`,
       sourceId: srcId,
-      sourceKind: 'node',
+      sourceKind: srcKind,
       sourceAnchor: 'right',
       targetId: tgtId,
-      targetKind: 'node',
+      targetKind: tgtKind,
       targetAnchor: 'left',
       label,
       lineStyle,
@@ -674,8 +789,8 @@ function importKubernetesYaml(
     }
 
     for (const t of targetNames) {
-      const tgtId = resNodeId.get(keyOf(ing.namespace, 'Service', t.svcName));
-      if (tgtId) addEdge(ing.nodeId, tgtId, t.pathLabel, 'solid', 'violet');
+      const tgt = resEndpoint.get(keyOf(ing.namespace, 'Service', t.svcName));
+      if (tgt) addEdge(ing.nodeId, 'node', tgt.id, tgt.kind, t.pathLabel, 'solid', 'violet');
     }
   }
 
@@ -688,48 +803,71 @@ function importKubernetesYaml(
 
     for (const wl of workloads) {
       if (wl.namespace !== svc.namespace) continue;
-      const { podLabels } = extractWorkloadMeta(wl);
-      if (labelsMatchSelector(selector, podLabels)) {
-        addEdge(svc.nodeId, wl.nodeId, firstPort ? `TCP ${firstPort}` : 'Route', 'solid', 'indigo');
+      if (labelsMatchSelector(selector, wl.podLabels)) {
+        addEdge(
+          svc.nodeId,
+          'node',
+          wl.endpointId,
+          wl.endpointKind,
+          firstPort ? `TCP ${firstPort}` : 'Route',
+          'solid',
+          'indigo'
+        );
       }
+    }
+  }
+
+  // HPA -> Target Workload
+  for (const hpa of hpas) {
+    const spec = isRecord(hpa.raw.spec) ? hpa.raw.spec : {};
+    const ref = isRecord(spec.scaleTargetRef) ? spec.scaleTargetRef : {};
+    const refKind = typeof ref.kind === 'string' ? ref.kind : 'Deployment';
+    const refName = typeof ref.name === 'string' ? ref.name : '';
+    if (!refName) continue;
+    const tgt =
+      resEndpoint.get(keyOf(hpa.namespace, refKind, refName)) ??
+      resEndpoint.get(keyOf(hpa.namespace, 'Workload', refName));
+    if (tgt) {
+      addEdge(hpa.nodeId, 'node', tgt.id, tgt.kind, 'Autoscale', 'dashed', 'violet');
     }
   }
 
   // Workload -> PVC & ConfigMap / Secret
   for (const wl of workloads) {
-    const { podSpec } = extractWorkloadMeta(wl);
+    const { podSpec } = wl;
     if (!podSpec) continue;
 
     const volumes = Array.isArray(podSpec.volumes) ? podSpec.volumes : [];
     for (const vol of volumes) {
       if (!isRecord(vol)) continue;
       if (isRecord(vol.persistentVolumeClaim) && typeof vol.persistentVolumeClaim.claimName === 'string') {
-        const pvcId = resNodeId.get(keyOf(wl.namespace, 'PVC', vol.persistentVolumeClaim.claimName));
-        if (pvcId) addEdge(wl.nodeId, pvcId, 'Mount', 'dashed', 'emerald');
+        const pvc = resEndpoint.get(keyOf(wl.namespace, 'PVC', vol.persistentVolumeClaim.claimName));
+        if (pvc) addEdge(wl.endpointId, wl.endpointKind, pvc.id, pvc.kind, 'Mount', 'dashed', 'emerald');
       }
       if (isRecord(vol.configMap) && typeof vol.configMap.name === 'string') {
-        const cfgId = resNodeId.get(keyOf(wl.namespace, 'ConfigMap', vol.configMap.name));
-        if (cfgId) addEdge(wl.nodeId, cfgId, 'Config', 'dashed', 'slate');
+        const cfg = resEndpoint.get(keyOf(wl.namespace, 'ConfigMap', vol.configMap.name));
+        if (cfg) addEdge(wl.endpointId, wl.endpointKind, cfg.id, cfg.kind, 'Config', 'dashed', 'slate');
       }
       if (isRecord(vol.secret) && typeof vol.secret.secretName === 'string') {
-        const secId = resNodeId.get(keyOf(wl.namespace, 'Secret', vol.secret.secretName));
-        if (secId) addEdge(wl.nodeId, secId, 'Secret', 'dashed', 'slate');
+        const sec = resEndpoint.get(keyOf(wl.namespace, 'Secret', vol.secret.secretName));
+        if (sec) addEdge(wl.endpointId, wl.endpointKind, sec.id, sec.kind, 'Secret', 'dashed', 'rose');
       }
     }
 
     const containers = Array.isArray(podSpec.containers) ? podSpec.containers : [];
-    for (const c of containers) {
+    const initContainers = Array.isArray(podSpec.initContainers) ? podSpec.initContainers : [];
+    for (const c of [...initContainers, ...containers]) {
       if (!isRecord(c)) continue;
       if (Array.isArray(c.envFrom)) {
         for (const ef of c.envFrom) {
           if (!isRecord(ef)) continue;
           if (isRecord(ef.configMapRef) && typeof ef.configMapRef.name === 'string') {
-            const cfgId = resNodeId.get(keyOf(wl.namespace, 'ConfigMap', ef.configMapRef.name));
-            if (cfgId) addEdge(wl.nodeId, cfgId, 'Env', 'dashed', 'slate');
+            const cfg = resEndpoint.get(keyOf(wl.namespace, 'ConfigMap', ef.configMapRef.name));
+            if (cfg) addEdge(wl.endpointId, wl.endpointKind, cfg.id, cfg.kind, 'Env', 'dashed', 'slate');
           }
           if (isRecord(ef.secretRef) && typeof ef.secretRef.name === 'string') {
-            const secId = resNodeId.get(keyOf(wl.namespace, 'Secret', ef.secretRef.name));
-            if (secId) addEdge(wl.nodeId, secId, 'Secret', 'dashed', 'slate');
+            const sec = resEndpoint.get(keyOf(wl.namespace, 'Secret', ef.secretRef.name));
+            if (sec) addEdge(wl.endpointId, wl.endpointKind, sec.id, sec.kind, 'Secret', 'dashed', 'rose');
           }
         }
       }
@@ -738,12 +876,12 @@ function importKubernetesYaml(
           if (!isRecord(ev) || !isRecord(ev.valueFrom)) continue;
           const vf = ev.valueFrom;
           if (isRecord(vf.configMapKeyRef) && typeof vf.configMapKeyRef.name === 'string') {
-            const cfgId = resNodeId.get(keyOf(wl.namespace, 'ConfigMap', vf.configMapKeyRef.name));
-            if (cfgId) addEdge(wl.nodeId, cfgId, 'Env', 'dashed', 'slate');
+            const cfg = resEndpoint.get(keyOf(wl.namespace, 'ConfigMap', vf.configMapKeyRef.name));
+            if (cfg) addEdge(wl.endpointId, wl.endpointKind, cfg.id, cfg.kind, 'Env', 'dashed', 'slate');
           }
           if (isRecord(vf.secretKeyRef) && typeof vf.secretKeyRef.name === 'string') {
-            const secId = resNodeId.get(keyOf(wl.namespace, 'Secret', vf.secretKeyRef.name));
-            if (secId) addEdge(wl.nodeId, secId, 'Secret', 'dashed', 'slate');
+            const sec = resEndpoint.get(keyOf(wl.namespace, 'Secret', vf.secretKeyRef.name));
+            if (sec) addEdge(wl.endpointId, wl.endpointKind, sec.id, sec.kind, 'Secret', 'dashed', 'rose');
           }
         }
       }
@@ -768,7 +906,7 @@ function importKubernetesYaml(
     );
     const entryTargets = ingresses.length > 0 ? ingresses : publicServices;
     for (const t of entryTargets) {
-      addEdge(clientId, t.nodeId, 'HTTPS', 'solid', 'violet');
+      addEdge(clientId, 'node', t.nodeId, 'node', 'HTTPS', 'solid', 'violet');
     }
   }
 

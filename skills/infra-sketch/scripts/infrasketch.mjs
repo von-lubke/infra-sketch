@@ -230,6 +230,32 @@ const ICON_PATHS = {
 		"M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8Z",
 		"M8 12h4",
 		"M16 12h.01"
+	],
+	namespace: [
+		"M4 7V5a1 1 0 0 1 1-1h2",
+		"M17 4h2a1 1 0 0 1 1 1v2",
+		"M20 17v2a1 1 0 0 1-1 1h-2",
+		"M7 20H5a1 1 0 0 1-1-1v-2",
+		"M8 9h8v6H8z"
+	],
+	podbox: [
+		"M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5Z",
+		"M7.5 8.5h4v7h-4z",
+		"M13 8.5h3.5v7H13z"
+	],
+	deployment: [
+		"M4 8a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8Z",
+		"M8 4h9a3 3 0 0 1 3 3v9",
+		"M8 12.5h5",
+		"M10.5 10v5"
+	],
+	autoscale: [
+		"M15 4h5v5",
+		"M20 4l-6 6",
+		"M9 20H4v-5",
+		"M4 20l6-6",
+		"M9 4H4v5",
+		"M15 20h5v-5"
 	]
 };
 const ICON_LABELS = {
@@ -254,7 +280,66 @@ const ICON_LABELS = {
 	k8s: "Kubernetes",
 	analytics: "Analytics",
 	config: "Config",
-	volume: "Volume"
+	volume: "Volume",
+	namespace: "Namespace",
+	podbox: "Pod Box",
+	deployment: "Deployment",
+	autoscale: "Autoscale"
+};
+const GROUP_STYLE_MAP = {
+	vpc: {
+		kind: "vpc",
+		label: "VPC Network",
+		dashed: true,
+		strokeDash: [8, 6],
+		iconKey: "cdn"
+	},
+	"subnet-public": {
+		kind: "subnet-public",
+		label: "Public Subnet",
+		dashed: true,
+		strokeDash: [8, 6],
+		iconKey: "loadbalancer"
+	},
+	"subnet-private": {
+		kind: "subnet-private",
+		label: "Private Subnet",
+		dashed: true,
+		strokeDash: [8, 6],
+		iconKey: "firewall"
+	},
+	az: {
+		kind: "az",
+		label: "Availability Zone",
+		dashed: true,
+		strokeDash: [10, 6],
+		iconKey: "server"
+	},
+	cluster: {
+		kind: "cluster",
+		label: "K8s Cluster",
+		dashed: false,
+		iconKey: "k8s"
+	},
+	"k8s-namespace": {
+		kind: "k8s-namespace",
+		label: "K8s Namespace",
+		dashed: true,
+		strokeDash: [6, 5],
+		iconKey: "namespace"
+	},
+	"k8s-node": {
+		kind: "k8s-node",
+		label: "Worker Node",
+		dashed: false,
+		iconKey: "compute"
+	},
+	"k8s-pod-box": {
+		kind: "k8s-pod-box",
+		label: "K8s Pod Box",
+		dashed: false,
+		iconKey: "podbox"
+	}
 };
 const CATALOG_GROUPS = [
 	{
@@ -263,7 +348,8 @@ const CATALOG_GROUPS = [
 		defaultMeta: "10.0.0.0/16",
 		colorTheme: "indigo",
 		defaultWidth: 520,
-		defaultHeight: 340
+		defaultHeight: 340,
+		iconKey: "cdn"
 	},
 	{
 		kind: "subnet-public",
@@ -271,7 +357,8 @@ const CATALOG_GROUPS = [
 		defaultMeta: "10.0.1.0/24",
 		colorTheme: "sky",
 		defaultWidth: 320,
-		defaultHeight: 220
+		defaultHeight: 220,
+		iconKey: "loadbalancer"
 	},
 	{
 		kind: "subnet-private",
@@ -279,7 +366,17 @@ const CATALOG_GROUPS = [
 		defaultMeta: "10.0.2.0/24",
 		colorTheme: "emerald",
 		defaultWidth: 320,
-		defaultHeight: 220
+		defaultHeight: 220,
+		iconKey: "firewall"
+	},
+	{
+		kind: "az",
+		label: "Availability Zone",
+		defaultMeta: "ap-southeast-1a",
+		colorTheme: "slate",
+		defaultWidth: 420,
+		defaultHeight: 280,
+		iconKey: "server"
 	},
 	{
 		kind: "cluster",
@@ -287,7 +384,39 @@ const CATALOG_GROUPS = [
 		defaultMeta: "us-east-1",
 		colorTheme: "violet",
 		defaultWidth: 460,
-		defaultHeight: 300
+		defaultHeight: 300,
+		provider: "k8s",
+		iconKey: "k8s"
+	},
+	{
+		kind: "k8s-namespace",
+		label: "K8s Namespace",
+		defaultMeta: "production",
+		colorTheme: "indigo",
+		defaultWidth: 440,
+		defaultHeight: 290,
+		provider: "k8s",
+		iconKey: "namespace"
+	},
+	{
+		kind: "k8s-node",
+		label: "Worker Node",
+		defaultMeta: "4 vCPU · 16GB",
+		colorTheme: "amber",
+		defaultWidth: 380,
+		defaultHeight: 260,
+		provider: "k8s",
+		iconKey: "compute"
+	},
+	{
+		kind: "k8s-pod-box",
+		label: "K8s Pod Box",
+		defaultMeta: "App + Sidecar",
+		colorTheme: "sky",
+		defaultWidth: 260,
+		defaultHeight: 220,
+		provider: "k8s",
+		iconKey: "podbox"
 	}
 ];
 const CATALOG_COMPONENTS = [
@@ -697,9 +826,29 @@ const CATALOG_COMPONENTS = [
 		iconKey: "loadbalancer"
 	},
 	{
+		id: "k8s-deployment",
+		label: "K8s Deployment",
+		defaultSublabel: "Rolling Update",
+		provider: "k8s",
+		category: "compute",
+		colorTheme: "indigo",
+		iconKey: "deployment",
+		defaultStackCount: 3
+	},
+	{
 		id: "k8s-pod",
 		label: "K8s Pod",
 		defaultSublabel: "Replica x3",
+		provider: "k8s",
+		category: "compute",
+		colorTheme: "sky",
+		iconKey: "container",
+		defaultStackCount: 3
+	},
+	{
+		id: "k8s-container",
+		label: "Container",
+		defaultSublabel: "App / Sidecar",
 		provider: "k8s",
 		category: "compute",
 		colorTheme: "sky",
@@ -708,11 +857,29 @@ const CATALOG_COMPONENTS = [
 	{
 		id: "k8s-config",
 		label: "ConfigMap",
-		defaultSublabel: "Env & Secret",
+		defaultSublabel: "Env & Config",
 		provider: "k8s",
 		category: "security",
 		colorTheme: "slate",
 		iconKey: "config"
+	},
+	{
+		id: "k8s-secret",
+		label: "K8s Secret",
+		defaultSublabel: "TLS & Credentials",
+		provider: "k8s",
+		category: "security",
+		colorTheme: "rose",
+		iconKey: "auth"
+	},
+	{
+		id: "k8s-hpa",
+		label: "HPA Autoscale",
+		defaultSublabel: "CPU 70% · 2-10",
+		provider: "k8s",
+		category: "compute",
+		colorTheme: "violet",
+		iconKey: "autoscale"
 	},
 	{
 		id: "k8s-pvc",
@@ -743,7 +910,7 @@ const ARCHITECTURE_TEMPLATES = [
 					x: 420,
 					y: 70,
 					width: 680,
-					height: 460,
+					height: 480,
 					colorTheme: "indigo",
 					seed: 1011
 				},
@@ -755,7 +922,7 @@ const ARCHITECTURE_TEMPLATES = [
 					x: 450,
 					y: 120,
 					width: 240,
-					height: 380,
+					height: 400,
 					colorTheme: "sky",
 					seed: 1012,
 					parentId: "grp-vpc-main"
@@ -768,7 +935,7 @@ const ARCHITECTURE_TEMPLATES = [
 					x: 740,
 					y: 120,
 					width: 330,
-					height: 380,
+					height: 400,
 					colorTheme: "emerald",
 					seed: 1013,
 					parentId: "grp-vpc-main"
@@ -811,7 +978,7 @@ const ARCHITECTURE_TEMPLATES = [
 					sublabel: "ALB Port 443",
 					iconKey: "loadbalancer",
 					x: 486,
-					y: 250,
+					y: 274,
 					width: 184,
 					height: 76,
 					colorTheme: "violet",
@@ -826,7 +993,7 @@ const ARCHITECTURE_TEMPLATES = [
 					sublabel: "EC2 t3.medium",
 					iconKey: "compute",
 					x: 780,
-					y: 160,
+					y: 164,
 					width: 184,
 					height: 76,
 					colorTheme: "amber",
@@ -841,7 +1008,7 @@ const ARCHITECTURE_TEMPLATES = [
 					sublabel: "EC2 t3.medium",
 					iconKey: "compute",
 					x: 780,
-					y: 270,
+					y: 274,
 					width: 184,
 					height: 76,
 					colorTheme: "amber",
@@ -856,7 +1023,7 @@ const ARCHITECTURE_TEMPLATES = [
 					sublabel: "PostgreSQL 16",
 					iconKey: "database",
 					x: 780,
-					y: 390,
+					y: 394,
 					width: 184,
 					height: 76,
 					colorTheme: "emerald",
@@ -885,7 +1052,7 @@ const ARCHITECTURE_TEMPLATES = [
 					sublabel: "Static & Uploads",
 					iconKey: "storage",
 					x: 486,
-					y: 138,
+					y: 164,
 					width: 184,
 					height: 76,
 					colorTheme: "amber",
@@ -992,23 +1159,53 @@ const ARCHITECTURE_TEMPLATES = [
 	{
 		id: "microservices-k8s",
 		name: "Microservices K8s",
-		description: "API Gateway, Kubernetes Cluster (Ingress + Services), Pub/Sub & Managed DB",
+		description: "Cluster, Namespace, Pod Bertumpuk (App + Sidecar), Ingress & Managed DB",
 		build: () => ({
 			version: 2,
 			title: "Kubernetes Microservices",
 			updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
-			groups: [{
-				id: "grp-k8s",
-				kind: "cluster",
-				label: "GKE Production Cluster",
-				meta: "Kubernetes 1.30 · asia-southeast2",
-				x: 420,
-				y: 80,
-				width: 520,
-				height: 410,
-				colorTheme: "violet",
-				seed: 4001
-			}],
+			groups: [
+				{
+					id: "grp-k8s",
+					kind: "cluster",
+					label: "GKE Production Cluster",
+					meta: "Kubernetes 1.30 · asia-southeast2",
+					x: 520,
+					y: 50,
+					width: 700,
+					height: 516,
+					colorTheme: "violet",
+					seed: 4001
+				},
+				{
+					id: "grp-k8s-ns",
+					kind: "k8s-namespace",
+					label: "Namespace: commerce",
+					meta: "prod",
+					x: 540,
+					y: 108,
+					width: 660,
+					height: 436,
+					colorTheme: "indigo",
+					seed: 4002,
+					parentId: "grp-k8s"
+				},
+				{
+					id: "grp-order-pod",
+					kind: "k8s-pod-box",
+					label: "Order Pod",
+					meta: "Deployment",
+					x: 796,
+					y: 260,
+					width: 380,
+					height: 160,
+					colorTheme: "sky",
+					seed: 4003,
+					stackCount: 4,
+					layout: "hstack",
+					parentId: "grp-k8s-ns"
+				}
+			],
 			nodes: [
 				{
 					id: "ms-client",
@@ -1017,9 +1214,9 @@ const ARCHITECTURE_TEMPLATES = [
 					label: "Client Apps",
 					sublabel: "Web / iOS / Android",
 					iconKey: "client",
-					x: 40,
-					y: 240,
-					width: 184,
+					x: 20,
+					y: 280,
+					width: 192,
 					height: 76,
 					colorTheme: "slate",
 					seed: 4101
@@ -1031,8 +1228,8 @@ const ARCHITECTURE_TEMPLATES = [
 					label: "Cloud Armor WAF",
 					sublabel: "Rate Limit & TLS",
 					iconKey: "firewall",
-					x: 230,
-					y: 240,
+					x: 284,
+					y: 280,
 					width: 184,
 					height: 76,
 					colorTheme: "rose",
@@ -1045,58 +1242,75 @@ const ARCHITECTURE_TEMPLATES = [
 					label: "K8s Ingress",
 					sublabel: "NGINX Gateway",
 					iconKey: "apigw",
-					x: 455,
-					y: 240,
+					x: 565,
+					y: 280,
 					width: 184,
 					height: 76,
 					colorTheme: "violet",
 					seed: 4103,
-					parentId: "grp-k8s"
+					parentId: "grp-k8s-ns"
 				},
 				{
 					id: "ms-auth",
-					type: "k8s-pod",
+					type: "k8s-deployment",
 					provider: "k8s",
 					label: "Auth Service",
-					sublabel: "Pod x3 · JWT",
-					iconKey: "container",
-					x: 720,
-					y: 120,
+					sublabel: "JWT · Go API",
+					iconKey: "deployment",
+					x: 800,
+					y: 158,
 					width: 184,
 					height: 76,
-					colorTheme: "sky",
+					colorTheme: "indigo",
 					seed: 4104,
-					parentId: "grp-k8s"
+					stackCount: 3,
+					parentId: "grp-k8s-ns"
 				},
 				{
 					id: "ms-order",
-					type: "k8s-pod",
+					type: "k8s-container",
 					provider: "k8s",
-					label: "Order Service",
-					sublabel: "Pod x4 · gRPC",
+					label: "order-api",
+					sublabel: "gRPC :8080",
 					iconKey: "container",
-					x: 720,
-					y: 240,
-					width: 184,
-					height: 76,
+					x: 820,
+					y: 312,
+					width: 148,
+					height: 68,
 					colorTheme: "sky",
 					seed: 4105,
-					parentId: "grp-k8s"
+					parentId: "grp-order-pod"
+				},
+				{
+					id: "ms-sidecar",
+					type: "k8s-container",
+					provider: "k8s",
+					label: "envoy-proxy",
+					sublabel: "mTLS Sidecar",
+					iconKey: "firewall",
+					x: 988,
+					y: 312,
+					width: 156,
+					height: 68,
+					colorTheme: "violet",
+					seed: 4109,
+					parentId: "grp-order-pod"
 				},
 				{
 					id: "ms-payment",
 					type: "k8s-pod",
 					provider: "k8s",
 					label: "Payment Worker",
-					sublabel: "Pod x2 · Async",
+					sublabel: "Async Consumer",
 					iconKey: "container",
-					x: 720,
-					y: 365,
+					x: 800,
+					y: 444,
 					width: 184,
 					height: 76,
 					colorTheme: "indigo",
 					seed: 4106,
-					parentId: "grp-k8s"
+					stackCount: 2,
+					parentId: "grp-k8s-ns"
 				},
 				{
 					id: "ms-pubsub",
@@ -1105,8 +1319,8 @@ const ARCHITECTURE_TEMPLATES = [
 					label: "Cloud Pub/Sub",
 					sublabel: "order.events",
 					iconKey: "queue",
-					x: 1e3,
-					y: 300,
+					x: 1316,
+					y: 344,
 					width: 184,
 					height: 76,
 					colorTheme: "amber",
@@ -1119,8 +1333,8 @@ const ARCHITECTURE_TEMPLATES = [
 					label: "Cloud SQL",
 					sublabel: "HA PostgreSQL",
 					iconKey: "database",
-					x: 1e3,
-					y: 160,
+					x: 1316,
+					y: 184,
 					width: 184,
 					height: 76,
 					colorTheme: "emerald",
@@ -1172,7 +1386,8 @@ const ARCHITECTURE_TEMPLATES = [
 					id: "ms-e4",
 					sourceId: "ms-ingress",
 					sourceAnchor: "right",
-					targetId: "ms-order",
+					targetId: "grp-order-pod",
+					targetKind: "group",
 					targetAnchor: "left",
 					label: "/orders",
 					lineStyle: "solid",
@@ -1183,7 +1398,8 @@ const ARCHITECTURE_TEMPLATES = [
 				},
 				{
 					id: "ms-e5",
-					sourceId: "ms-order",
+					sourceId: "grp-order-pod",
+					sourceKind: "group",
 					sourceAnchor: "right",
 					targetId: "ms-sql",
 					targetAnchor: "left",
@@ -1192,11 +1408,13 @@ const ARCHITECTURE_TEMPLATES = [
 					routing: "curved",
 					arrowHead: "both",
 					colorTheme: "emerald",
-					seed: 4205
+					seed: 4205,
+					animated: true
 				},
 				{
 					id: "ms-e6",
-					sourceId: "ms-order",
+					sourceId: "grp-order-pod",
+					sourceKind: "group",
 					sourceAnchor: "right",
 					targetId: "ms-pubsub",
 					targetAnchor: "left",
@@ -1205,7 +1423,8 @@ const ARCHITECTURE_TEMPLATES = [
 					routing: "curved",
 					arrowHead: "end",
 					colorTheme: "amber",
-					seed: 4206
+					seed: 4206,
+					animated: true
 				},
 				{
 					id: "ms-e7",
@@ -1520,7 +1739,7 @@ const ARCHITECTURE_TEMPLATES = [
 				text: "At-least-once delivery\ndengan idempotency key",
 				variant: "note",
 				x: 540,
-				y: 110,
+				y: 128,
 				width: 190,
 				height: 68,
 				colorTheme: "amber",
@@ -1801,437 +2020,6 @@ const ARCHITECTURE_TEMPLATES = [
 		})
 	}
 ];
-// src/utils/geometry.ts
-function randomSeed() {
-	return Math.floor(Math.random() * 0x7ffffff8) + 1;
-}
-function resolveEdgeEndpoint(doc, id, kind = "node") {
-	if (kind === "group") return doc.groups.find((g) => g.id === id) ?? null;
-	return doc.nodes.find((n) => n.id === id) ?? doc.groups.find((g) => g.id === id) ?? null;
-}
-function getAnchorPoint(box, side) {
-	switch (side) {
-		case "top": return {
-			x: box.x + box.width / 2,
-			y: box.y
-		};
-		case "right": return {
-			x: box.x + box.width,
-			y: box.y + box.height / 2
-		};
-		case "bottom": return {
-			x: box.x + box.width / 2,
-			y: box.y + box.height
-		};
-		case "left": return {
-			x: box.x,
-			y: box.y + box.height / 2
-		};
-	}
-}
-function getAnchorDirection(side) {
-	switch (side) {
-		case "top": return {
-			x: 0,
-			y: -1
-		};
-		case "right": return {
-			x: 1,
-			y: 0
-		};
-		case "bottom": return {
-			x: 0,
-			y: 1
-		};
-		case "left": return {
-			x: -1,
-			y: 0
-		};
-	}
-}
-function pickBestAnchorPair(source, target) {
-	const scx = source.x + source.width / 2;
-	const scy = source.y + source.height / 2;
-	const tcx = target.x + target.width / 2;
-	const tcy = target.y + target.height / 2;
-	const dx = tcx - scx;
-	const dy = tcy - scy;
-	if (Math.abs(dx) >= Math.abs(dy)) return dx >= 0 ? {
-		sourceAnchor: "right",
-		targetAnchor: "left"
-	} : {
-		sourceAnchor: "left",
-		targetAnchor: "right"
-	};
-	return dy >= 0 ? {
-		sourceAnchor: "bottom",
-		targetAnchor: "top"
-	} : {
-		sourceAnchor: "top",
-		targetAnchor: "bottom"
-	};
-}
-function cleanOrthogonalPoints(raw) {
-	const deduped = [];
-	for (const pt of raw) {
-		const prev = deduped[deduped.length - 1];
-		if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > .5) deduped.push(pt);
-	}
-	if (deduped.length <= 2) return deduped;
-	const simplified = [deduped[0]];
-	for (let i = 1; i < deduped.length - 1; i++) {
-		const a = simplified[simplified.length - 1];
-		const b = deduped[i];
-		const c = deduped[i + 1];
-		const sameX = Math.abs(a.x - b.x) < .5 && Math.abs(b.x - c.x) < .5;
-		const sameY = Math.abs(a.y - b.y) < .5 && Math.abs(b.y - c.y) < .5;
-		if (!sameX && !sameY) simplified.push(b);
-	}
-	simplified.push(deduped[deduped.length - 1]);
-	return simplified;
-}
-function polylineMidpoint(points) {
-	if (points.length === 0) return {
-		x: 0,
-		y: 0
-	};
-	if (points.length === 1) return points[0];
-	let total = 0;
-	const segLengths = [];
-	for (let i = 0; i < points.length - 1; i++) {
-		const len = Math.hypot(points[i + 1].x - points[i].x, points[i + 1].y - points[i].y);
-		segLengths.push(len);
-		total += len;
-	}
-	if (total === 0) return points[0];
-	let target = total / 2;
-	for (let i = 0; i < segLengths.length; i++) {
-		const len = segLengths[i];
-		if (target <= len || i === segLengths.length - 1) {
-			const t = len > 0 ? target / len : 0;
-			return {
-				x: points[i].x + (points[i + 1].x - points[i].x) * t,
-				y: points[i].y + (points[i + 1].y - points[i].y) * t
-			};
-		}
-		target -= len;
-	}
-	return points[0];
-}
-function buildOrthogonalPoints(start, sourceAnchor, end, targetAnchor) {
-	const d1 = getAnchorDirection(sourceAnchor);
-	const d2 = getAnchorDirection(targetAnchor);
-	const margin = 28;
-	const p1 = {
-		x: start.x + d1.x * margin,
-		y: start.y + d1.y * margin
-	};
-	const p2 = {
-		x: end.x + d2.x * margin,
-		y: end.y + d2.y * margin
-	};
-	const h1 = d1.x !== 0;
-	const h2 = d2.x !== 0;
-	let pts;
-	if (h1 && h2) {
-		if (d1.x === -d2.x && (end.x - start.x) * d1.x >= margin) {
-			const midX = (start.x + end.x) / 2;
-			pts = [
-				start,
-				{
-					x: midX,
-					y: start.y
-				},
-				{
-					x: midX,
-					y: end.y
-				},
-				end
-			];
-		} else {
-			const midY = (p1.y + p2.y) / 2;
-			pts = [
-				start,
-				p1,
-				{
-					x: p1.x,
-					y: midY
-				},
-				{
-					x: p2.x,
-					y: midY
-				},
-				p2,
-				end
-			];
-		}
-	} else if (!h1 && !h2) {
-		if (d1.y === -d2.y && (end.y - start.y) * d1.y >= margin) {
-			const midY = (start.y + end.y) / 2;
-			pts = [
-				start,
-				{
-					x: start.x,
-					y: midY
-				},
-				{
-					x: end.x,
-					y: midY
-				},
-				end
-			];
-		} else {
-			const midX = (p1.x + p2.x) / 2;
-			pts = [
-				start,
-				p1,
-				{
-					x: midX,
-					y: p1.y
-				},
-				{
-					x: midX,
-					y: p2.y
-				},
-				p2,
-				end
-			];
-		}
-	} else if (h1 && !h2) {
-		if ((end.x - start.x) * d1.x >= margin && (start.y - end.y) * d2.y >= margin) pts = [
-			start,
-			{
-				x: end.x,
-				y: start.y
-			},
-			end
-		];
-		else pts = [
-			start,
-			p1,
-			{
-				x: p1.x,
-				y: p2.y
-			},
-			p2,
-			end
-		];
-	} else if ((end.y - start.y) * d1.y >= margin && (start.x - end.x) * d2.x >= margin) pts = [
-		start,
-		{
-			x: start.x,
-			y: end.y
-		},
-		end
-	];
-	else pts = [
-		start,
-		p1,
-		{
-			x: p2.x,
-			y: p1.y
-		},
-		p2,
-		end
-	];
-	return cleanOrthogonalPoints(pts);
-}
-function computeEdgeGeometry(edge, sourceBox, targetBox) {
-	const start = getAnchorPoint(sourceBox, edge.sourceAnchor);
-	const end = getAnchorPoint(targetBox, edge.targetAnchor);
-	const routing = edge.routing ?? edge.curveType ?? "curved";
-	if (routing === "straight") {
-		const midpoint = {
-			x: (start.x + end.x) / 2,
-			y: (start.y + end.y) / 2
-		};
-		const endAngle = Math.atan2(end.y - start.y, end.x - start.x);
-		const startAngle = Math.atan2(start.y - end.y, start.x - end.x);
-		return {
-			start,
-			end,
-			c1: start,
-			c2: end,
-			points: [start, end],
-			midpoint,
-			endAngle,
-			startAngle,
-			svgPath: `M ${start.x} ${start.y} L ${end.x} ${end.y}`
-		};
-	}
-	if (routing === "orthogonal") {
-		const points = buildOrthogonalPoints(start, edge.sourceAnchor, end, edge.targetAnchor);
-		const midpoint = polylineMidpoint(points);
-		const second = points[1] ?? end;
-		const prevLast = points[points.length - 2] ?? start;
-		return {
-			start,
-			end,
-			c1: second,
-			c2: prevLast,
-			points,
-			midpoint,
-			endAngle: Math.atan2(end.y - prevLast.y, end.x - prevLast.x),
-			startAngle: Math.atan2(start.y - second.y, start.x - second.x),
-			svgPath: points.map((p, idx) => `${idx === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ")
-		};
-	}
-	const dist = Math.hypot(end.x - start.x, end.y - start.y);
-	const offset = Math.max(44, Math.min(140, dist * .42));
-	const d1 = getAnchorDirection(edge.sourceAnchor);
-	const d2 = getAnchorDirection(edge.targetAnchor);
-	const c1 = {
-		x: start.x + d1.x * offset,
-		y: start.y + d1.y * offset
-	};
-	const c2 = {
-		x: end.x + d2.x * offset,
-		y: end.y + d2.y * offset
-	};
-	const midpoint = {
-		x: .125 * start.x + .375 * c1.x + .375 * c2.x + .125 * end.x,
-		y: .125 * start.y + .375 * c1.y + .375 * c2.y + .125 * end.y
-	};
-	const endAngle = Math.atan2(end.y - c2.y, end.x - c2.x);
-	const startAngle = Math.atan2(start.y - c1.y, start.x - c1.x);
-	return {
-		start,
-		end,
-		c1,
-		c2,
-		points: [
-			start,
-			c1,
-			c2,
-			end
-		],
-		midpoint,
-		endAngle,
-		startAngle,
-		svgPath: `M ${start.x} ${start.y} C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${end.x} ${end.y}`
-	};
-}
-function getArrowheadPoints(tip, angle, length = 12, spread = .46) {
-	return [{
-		x: tip.x - length * Math.cos(angle - spread),
-		y: tip.y - length * Math.sin(angle - spread)
-	}, {
-		x: tip.x - length * Math.cos(angle + spread),
-		y: tip.y - length * Math.sin(angle + spread)
-	}];
-}
-function computeDiagramBounds(doc, selection) {
-	const selectedIds = selection && selection.length > 0 ? new Set(selection.map((s) => `${s.kind}:${s.id}`)) : null;
-	const groups = selectedIds ? doc.groups.filter((g) => selectedIds.has(`group:${g.id}`)) : doc.groups;
-	const nodes = selectedIds ? doc.nodes.filter((n) => selectedIds.has(`node:${n.id}`)) : doc.nodes;
-	const texts = selectedIds ? doc.texts.filter((t) => selectedIds.has(`text:${t.id}`)) : doc.texts;
-	const edges = selectedIds ? doc.edges.filter((e) => selectedIds.has(`edge:${e.id}`) || selectedIds.has(`${e.sourceKind ?? "node"}:${e.sourceId}`) && selectedIds.has(`${e.targetKind ?? "node"}:${e.targetId}`)) : doc.edges;
-	if (nodes.length === 0 && groups.length === 0 && texts.length === 0 && edges.length === 0) return null;
-	let minX = 1e400;
-	let minY = 1e400;
-	let maxX = -1e400;
-	let maxY = -1e400;
-	for (const g of groups) {
-		const estHeaderW = 24 + (g.label.length + (g.meta ? g.meta.length + 3 : 0)) * 8.2;
-		minX = Math.min(minX, g.x);
-		minY = Math.min(minY, g.y - 28);
-		maxX = Math.max(maxX, g.x + Math.max(g.width, estHeaderW));
-		maxY = Math.max(maxY, g.y + g.height);
-	}
-	for (const n of nodes) {
-		minX = Math.min(minX, n.x);
-		minY = Math.min(minY, n.y);
-		maxX = Math.max(maxX, n.x + n.width);
-		maxY = Math.max(maxY, n.y + n.height);
-	}
-	for (const t of texts) {
-		minX = Math.min(minX, t.x);
-		minY = Math.min(minY, t.y);
-		maxX = Math.max(maxX, t.x + t.width);
-		maxY = Math.max(maxY, t.y + t.height);
-	}
-	for (const e of edges) {
-		const src = resolveEdgeEndpoint(doc, e.sourceId, e.sourceKind);
-		const tgt = resolveEdgeEndpoint(doc, e.targetId, e.targetKind);
-		if (!src || !tgt) continue;
-		const geom = computeEdgeGeometry(e, src, tgt);
-		for (const pt of geom.points) {
-			minX = Math.min(minX, pt.x - 14);
-			maxX = Math.max(maxX, pt.x + 14);
-			minY = Math.min(minY, pt.y - 14);
-			maxY = Math.max(maxY, pt.y + 14);
-		}
-		const halfLabelW = e.label.trim() ? Math.max(32, e.label.trim().length * 4.5 + 12) : 24;
-		minX = Math.min(minX, geom.midpoint.x - halfLabelW);
-		maxX = Math.max(maxX, geom.midpoint.x + halfLabelW);
-		minY = Math.min(minY, geom.midpoint.y - 24);
-		maxY = Math.max(maxY, geom.midpoint.y + 24);
-	}
-	if (!Number.isFinite(minX)) return null;
-	return {
-		minX,
-		minY,
-		maxX,
-		maxY,
-		width: Math.max(1, maxX - minX),
-		height: Math.max(1, maxY - minY)
-	};
-}
-/**
-* Finds the smallest-area group whose rectangle contains the center point of `box`.
-*/
-function findSmallestContainingGroup(groups, box, excludeGroupIds) {
-	const cx = box.x + box.width / 2;
-	const cy = box.y + box.height / 2;
-	let best = null;
-	let bestArea = 1e400;
-	for (const g of groups) {
-		if (excludeGroupIds?.has(g.id)) continue;
-		if (cx >= g.x && cx <= g.x + g.width && cy >= g.y && cy <= g.y + g.height) {
-			const area = g.width * g.height;
-			if (area < bestArea) {
-				bestArea = area;
-				best = g;
-			}
-		}
-	}
-	return best;
-}
-/**
-* Infers `parentId` hierarchy from geometry for legacy v1 documents that lacked `parentId`.
-*/
-function inferContainment(doc) {
-	const groups = doc.groups.map((g) => {
-		if (g.parentId) return g;
-		const parent = findSmallestContainingGroup(doc.groups.filter((other) => other.id !== g.id && other.width * other.height > g.width * g.height), g);
-		return parent ? {
-			...g,
-			parentId: parent.id
-		} : g;
-	});
-	const nodes = doc.nodes.map((n) => {
-		if (n.parentId) return n;
-		const parent = findSmallestContainingGroup(groups, n);
-		return parent ? {
-			...n,
-			parentId: parent.id
-		} : n;
-	});
-	const texts = doc.texts.map((t) => {
-		if (t.parentId) return t;
-		const parent = findSmallestContainingGroup(groups, t);
-		return parent ? {
-			...t,
-			parentId: parent.id
-		} : t;
-	});
-	return {
-		...doc,
-		groups,
-		nodes,
-		texts
-	};
-}
 const generator = (/* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin(((exports, module) => {
 	var t = function(e, n) {
 		return t = Object.setPrototypeOf || { __proto__: [] } instanceof Array && function(t, e) {
@@ -3644,7 +3432,103 @@ function buildRoundedRectPath(x, y, w, h, r = 10) {
 		"Z"
 	].join(" ");
 }
-function generateNodeSketchPaths(width, height, fill, stroke, seed) {
+const GROUP_HEADER_LAYOUT = {
+	x: 10,
+	y: 8,
+	height: 24,
+	paddingX: 8,
+	iconSize: 13,
+	iconGap: 6
+};
+function normalizeStackCount(count) {
+	if (typeof count !== "number" || !Number.isFinite(count) || count <= 1) return 1;
+	return Math.min(99, Math.max(1, Math.round(count)));
+}
+/**
+* Returns back-to-front offsets for stacked cards (down-right so top headers stay unobstructed).
+*/
+function getStackLayerOffsets(stackCount) {
+	const count = normalizeStackCount(stackCount);
+	if (count <= 1) return [];
+	if (count === 2) return [{
+		dx: 5,
+		dy: 5
+	}];
+	return [{
+		dx: 10,
+		dy: 10
+	}, {
+		dx: 5,
+		dy: 5
+	}];
+}
+function getStackBadgeLayout(boxWidth, stackCount) {
+	const count = normalizeStackCount(stackCount);
+	if (count <= 1) return null;
+	const label = `×${count}`;
+	const width = Math.max(26, label.length * 7.2 + 12);
+	return {
+		count,
+		label,
+		x: Math.max(6, boxWidth - width - 8),
+		y: -10,
+		width,
+		height: 20
+	};
+}
+function getGroupHeaderLayout(groupWidth, label, meta, stackCount, reserveRightExtra = 0) {
+	const x = GROUP_HEADER_LAYOUT.x;
+	const y = GROUP_HEADER_LAYOUT.y;
+	const height = GROUP_HEADER_LAYOUT.height;
+	const badge = getStackBadgeLayout(groupWidth, stackCount);
+	const rightReserve = (badge ? badge.width + 18 : 14) + reserveRightExtra;
+	const maxWidth = Math.max(80, groupWidth - x - rightReserve);
+	const labelEst = Math.max(24, label.length * 8.2);
+	const metaEst = meta.trim() ? 16 + meta.trim().length * 6.9 : 0;
+	const rawWidth = GROUP_HEADER_LAYOUT.paddingX * 2 + GROUP_HEADER_LAYOUT.iconSize + GROUP_HEADER_LAYOUT.iconGap + labelEst + metaEst + 10;
+	const width = Math.min(maxWidth, Math.max(76, rawWidth));
+	const textX = x + GROUP_HEADER_LAYOUT.paddingX + GROUP_HEADER_LAYOUT.iconSize + GROUP_HEADER_LAYOUT.iconGap;
+	const clipWidth = Math.max(24, x + width - textX - 6);
+	return {
+		x,
+		y,
+		width,
+		height,
+		iconSize: GROUP_HEADER_LAYOUT.iconSize,
+		textX,
+		clipWidth
+	};
+}
+function buildGroupStackRimPath(width, height, dx, dy, prevDx = 0, prevDy = 0, r = 14) {
+	const cr = Math.min(r, width / 2, height / 2);
+	const topCornerY = dy + Math.min(cr, dy - prevDy + 6);
+	const leftCornerX = dx + Math.min(cr, dx - prevDx + 6);
+	return [
+		`M ${width + prevDx - 1} ${dy}`,
+		`Q ${width + dx} ${dy} ${width + dx} ${topCornerY}`,
+		`L ${width + dx} ${height + dy - cr}`,
+		`Q ${width + dx} ${height + dy} ${width + dx - cr} ${height + dy}`,
+		`L ${leftCornerX} ${height + dy}`,
+		`Q ${dx} ${height + dy} ${dx} ${height + prevDy - 1}`
+	].join(" ");
+}
+function generateNodeSketchPaths(width, height, fill, stroke, seed, stackCount) {
+	const offsets = getStackLayerOffsets(stackCount);
+	const allPaths = [];
+	offsets.forEach((offset, idx) => {
+		const backD = buildRoundedRectPath(offset.dx, offset.dy, width, height, 12);
+		const backOptions = {
+			seed: seed + (idx + 1) * 101,
+			roughness: 1,
+			bowing: .85,
+			stroke,
+			strokeWidth: 1.5,
+			fill,
+			fillStyle: "solid",
+			disableMultiStroke: false
+		};
+		allPaths.push(...drawableToPaths(generator.path(backD, backOptions)));
+	});
 	const pathD = buildRoundedRectPath(0, 0, width, height, 12);
 	const options = {
 		seed,
@@ -3656,9 +3540,30 @@ function generateNodeSketchPaths(width, height, fill, stroke, seed) {
 		fillStyle: "solid",
 		disableMultiStroke: false
 	};
-	return drawableToPaths(generator.path(pathD, options));
+	const drawable = generator.path(pathD, options);
+	allPaths.push(...drawableToPaths(drawable));
+	return allPaths;
 }
-function generateGroupSketchPaths(width, height, fill, stroke, seed, dashed) {
+function generateGroupSketchPaths(width, height, fill, stroke, seed, dashed, stackCount, strokeDash) {
+	const dash = dashed ? strokeDash ?? [8, 6] : void 0;
+	const offsets = getStackLayerOffsets(stackCount);
+	const allPaths = [];
+	offsets.forEach((offset, idx) => {
+		const nextCloser = offsets[idx + 1] ?? {
+			dx: 0,
+			dy: 0
+		};
+		const rimD = buildGroupStackRimPath(width, height, offset.dx, offset.dy, nextCloser.dx, nextCloser.dy, 14);
+		const rimOptions = {
+			seed: seed + (idx + 1) * 131,
+			roughness: 1.05,
+			bowing: .8,
+			stroke,
+			strokeWidth: 1.45,
+			strokeLineDash: dash
+		};
+		allPaths.push(...drawableToPaths(generator.path(rimD, rimOptions), dash));
+	});
 	const pathD = buildRoundedRectPath(0, 0, width, height, 14);
 	const options = {
 		seed,
@@ -3668,9 +3573,11 @@ function generateGroupSketchPaths(width, height, fill, stroke, seed, dashed) {
 		strokeWidth: 1.65,
 		fill,
 		fillStyle: "solid",
-		strokeLineDash: dashed ? [8, 6] : void 0
+		strokeLineDash: dash
 	};
-	return drawableToPaths(generator.path(pathD, options), dashed ? [8, 6] : void 0);
+	const drawable = generator.path(pathD, options);
+	allPaths.push(...drawableToPaths(drawable, dash));
+	return allPaths;
 }
 function generateNoteSketchPaths(width, height, fill, stroke, seed) {
 	const pathD = buildRoundedRectPath(0, 0, width, height, 8);
@@ -3718,6 +3625,675 @@ function generateEdgeSketchPaths(geom, stroke, seed, dashed, arrowHead) {
 	}
 	return paths;
 }
+// src/utils/geometry.ts
+function randomSeed() {
+	return Math.floor(Math.random() * 0x7ffffff8) + 1;
+}
+function resolveEdgeEndpoint(doc, id, kind = "node") {
+	if (kind === "group") return doc.groups.find((g) => g.id === id) ?? null;
+	return doc.nodes.find((n) => n.id === id) ?? doc.groups.find((g) => g.id === id) ?? null;
+}
+function getAnchorPoint(box, side) {
+	switch (side) {
+		case "top": return {
+			x: box.x + box.width / 2,
+			y: box.y
+		};
+		case "right": return {
+			x: box.x + box.width,
+			y: box.y + box.height / 2
+		};
+		case "bottom": return {
+			x: box.x + box.width / 2,
+			y: box.y + box.height
+		};
+		case "left": return {
+			x: box.x,
+			y: box.y + box.height / 2
+		};
+	}
+}
+function getAnchorDirection(side) {
+	switch (side) {
+		case "top": return {
+			x: 0,
+			y: -1
+		};
+		case "right": return {
+			x: 1,
+			y: 0
+		};
+		case "bottom": return {
+			x: 0,
+			y: 1
+		};
+		case "left": return {
+			x: -1,
+			y: 0
+		};
+	}
+}
+function pickBestAnchorPair(source, target) {
+	const scx = source.x + source.width / 2;
+	const scy = source.y + source.height / 2;
+	const tcx = target.x + target.width / 2;
+	const tcy = target.y + target.height / 2;
+	const dx = tcx - scx;
+	const dy = tcy - scy;
+	if (Math.abs(dx) >= Math.abs(dy)) return dx >= 0 ? {
+		sourceAnchor: "right",
+		targetAnchor: "left"
+	} : {
+		sourceAnchor: "left",
+		targetAnchor: "right"
+	};
+	return dy >= 0 ? {
+		sourceAnchor: "bottom",
+		targetAnchor: "top"
+	} : {
+		sourceAnchor: "top",
+		targetAnchor: "bottom"
+	};
+}
+function cleanOrthogonalPoints(raw) {
+	const deduped = [];
+	for (const pt of raw) {
+		const prev = deduped[deduped.length - 1];
+		if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > .5) deduped.push(pt);
+	}
+	if (deduped.length <= 2) return deduped;
+	const simplified = [deduped[0]];
+	for (let i = 1; i < deduped.length - 1; i++) {
+		const a = simplified[simplified.length - 1];
+		const b = deduped[i];
+		const c = deduped[i + 1];
+		const sameX = Math.abs(a.x - b.x) < .5 && Math.abs(b.x - c.x) < .5;
+		const sameY = Math.abs(a.y - b.y) < .5 && Math.abs(b.y - c.y) < .5;
+		if (!sameX && !sameY) simplified.push(b);
+	}
+	simplified.push(deduped[deduped.length - 1]);
+	return simplified;
+}
+function polylineMidpoint(points) {
+	if (points.length === 0) return {
+		x: 0,
+		y: 0
+	};
+	if (points.length === 1) return points[0];
+	let total = 0;
+	const segLengths = [];
+	for (let i = 0; i < points.length - 1; i++) {
+		const len = Math.hypot(points[i + 1].x - points[i].x, points[i + 1].y - points[i].y);
+		segLengths.push(len);
+		total += len;
+	}
+	if (total === 0) return points[0];
+	let target = total / 2;
+	for (let i = 0; i < segLengths.length; i++) {
+		const len = segLengths[i];
+		if (target <= len || i === segLengths.length - 1) {
+			const t = len > 0 ? target / len : 0;
+			return {
+				x: points[i].x + (points[i + 1].x - points[i].x) * t,
+				y: points[i].y + (points[i + 1].y - points[i].y) * t
+			};
+		}
+		target -= len;
+	}
+	return points[0];
+}
+function buildOrthogonalPoints(start, sourceAnchor, end, targetAnchor) {
+	const d1 = getAnchorDirection(sourceAnchor);
+	const d2 = getAnchorDirection(targetAnchor);
+	const margin = 28;
+	const p1 = {
+		x: start.x + d1.x * margin,
+		y: start.y + d1.y * margin
+	};
+	const p2 = {
+		x: end.x + d2.x * margin,
+		y: end.y + d2.y * margin
+	};
+	const h1 = d1.x !== 0;
+	const h2 = d2.x !== 0;
+	let pts;
+	if (h1 && h2) {
+		if (d1.x === -d2.x && (end.x - start.x) * d1.x >= margin) {
+			const midX = (start.x + end.x) / 2;
+			pts = [
+				start,
+				{
+					x: midX,
+					y: start.y
+				},
+				{
+					x: midX,
+					y: end.y
+				},
+				end
+			];
+		} else {
+			const midY = (p1.y + p2.y) / 2;
+			pts = [
+				start,
+				p1,
+				{
+					x: p1.x,
+					y: midY
+				},
+				{
+					x: p2.x,
+					y: midY
+				},
+				p2,
+				end
+			];
+		}
+	} else if (!h1 && !h2) {
+		if (d1.y === -d2.y && (end.y - start.y) * d1.y >= margin) {
+			const midY = (start.y + end.y) / 2;
+			pts = [
+				start,
+				{
+					x: start.x,
+					y: midY
+				},
+				{
+					x: end.x,
+					y: midY
+				},
+				end
+			];
+		} else {
+			const midX = (p1.x + p2.x) / 2;
+			pts = [
+				start,
+				p1,
+				{
+					x: midX,
+					y: p1.y
+				},
+				{
+					x: midX,
+					y: p2.y
+				},
+				p2,
+				end
+			];
+		}
+	} else if (h1 && !h2) {
+		if ((end.x - start.x) * d1.x >= margin && (start.y - end.y) * d2.y >= margin) pts = [
+			start,
+			{
+				x: end.x,
+				y: start.y
+			},
+			end
+		];
+		else pts = [
+			start,
+			p1,
+			{
+				x: p1.x,
+				y: p2.y
+			},
+			p2,
+			end
+		];
+	} else if ((end.y - start.y) * d1.y >= margin && (start.x - end.x) * d2.x >= margin) pts = [
+		start,
+		{
+			x: start.x,
+			y: end.y
+		},
+		end
+	];
+	else pts = [
+		start,
+		p1,
+		{
+			x: p2.x,
+			y: p1.y
+		},
+		p2,
+		end
+	];
+	return cleanOrthogonalPoints(pts);
+}
+function computeEdgeGeometry(edge, sourceBox, targetBox) {
+	const start = getAnchorPoint(sourceBox, edge.sourceAnchor);
+	const end = getAnchorPoint(targetBox, edge.targetAnchor);
+	const routing = edge.routing ?? edge.curveType ?? "curved";
+	if (routing === "straight") {
+		const midpoint = {
+			x: (start.x + end.x) / 2,
+			y: (start.y + end.y) / 2
+		};
+		const endAngle = Math.atan2(end.y - start.y, end.x - start.x);
+		const startAngle = Math.atan2(start.y - end.y, start.x - end.x);
+		return {
+			start,
+			end,
+			c1: start,
+			c2: end,
+			points: [start, end],
+			midpoint,
+			endAngle,
+			startAngle,
+			svgPath: `M ${start.x} ${start.y} L ${end.x} ${end.y}`
+		};
+	}
+	if (routing === "orthogonal") {
+		const points = buildOrthogonalPoints(start, edge.sourceAnchor, end, edge.targetAnchor);
+		const midpoint = polylineMidpoint(points);
+		const second = points[1] ?? end;
+		const prevLast = points[points.length - 2] ?? start;
+		return {
+			start,
+			end,
+			c1: second,
+			c2: prevLast,
+			points,
+			midpoint,
+			endAngle: Math.atan2(end.y - prevLast.y, end.x - prevLast.x),
+			startAngle: Math.atan2(start.y - second.y, start.x - second.x),
+			svgPath: points.map((p, idx) => `${idx === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ")
+		};
+	}
+	const dist = Math.hypot(end.x - start.x, end.y - start.y);
+	const offset = Math.max(44, Math.min(140, dist * .42));
+	const d1 = getAnchorDirection(edge.sourceAnchor);
+	const d2 = getAnchorDirection(edge.targetAnchor);
+	const c1 = {
+		x: start.x + d1.x * offset,
+		y: start.y + d1.y * offset
+	};
+	const c2 = {
+		x: end.x + d2.x * offset,
+		y: end.y + d2.y * offset
+	};
+	const midpoint = {
+		x: .125 * start.x + .375 * c1.x + .375 * c2.x + .125 * end.x,
+		y: .125 * start.y + .375 * c1.y + .375 * c2.y + .125 * end.y
+	};
+	const endAngle = Math.atan2(end.y - c2.y, end.x - c2.x);
+	const startAngle = Math.atan2(start.y - c1.y, start.x - c1.x);
+	return {
+		start,
+		end,
+		c1,
+		c2,
+		points: [
+			start,
+			c1,
+			c2,
+			end
+		],
+		midpoint,
+		endAngle,
+		startAngle,
+		svgPath: `M ${start.x} ${start.y} C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${end.x} ${end.y}`
+	};
+}
+function getArrowheadPoints(tip, angle, length = 12, spread = .46) {
+	return [{
+		x: tip.x - length * Math.cos(angle - spread),
+		y: tip.y - length * Math.sin(angle - spread)
+	}, {
+		x: tip.x - length * Math.cos(angle + spread),
+		y: tip.y - length * Math.sin(angle + spread)
+	}];
+}
+function getCollapsedGroupBox(group) {
+	const width = Math.max(220, Math.min(group.width, 290));
+	const height = Math.min(group.height, 68);
+	return {
+		id: group.id,
+		x: group.x,
+		y: group.y,
+		width,
+		height
+	};
+}
+function getEffectiveGroupBox(group) {
+	if (group.collapsed) return getCollapsedGroupBox(group);
+	return {
+		id: group.id,
+		x: group.x,
+		y: group.y,
+		width: group.width,
+		height: group.height
+	};
+}
+function computeDiagramBounds(doc, selection) {
+	const selectedIds = selection && selection.length > 0 ? new Set(selection.map((s) => `${s.kind}:${s.id}`)) : null;
+	const groupById = new Map(doc.groups.map((g) => [g.id, g]));
+	const findOutermostCollapsed = (startGroupId) => {
+		let curId = startGroupId;
+		const seen = /* @__PURE__ */ new Set();
+		let outermost = null;
+		while (curId && !seen.has(curId)) {
+			seen.add(curId);
+			const grp = groupById.get(curId);
+			if (!grp) break;
+			if (grp.collapsed) outermost = grp;
+			curId = grp.parentId;
+		}
+		return outermost;
+	};
+	const groups = (selectedIds ? doc.groups.filter((g) => selectedIds.has(`group:${g.id}`)) : doc.groups).filter((g) => !findOutermostCollapsed(g.parentId));
+	const nodes = (selectedIds ? doc.nodes.filter((n) => selectedIds.has(`node:${n.id}`)) : doc.nodes).filter((n) => !findOutermostCollapsed(n.parentId));
+	const texts = (selectedIds ? doc.texts.filter((t) => selectedIds.has(`text:${t.id}`)) : doc.texts).filter((t) => !findOutermostCollapsed(t.parentId));
+	const edges = selectedIds ? doc.edges.filter((e) => selectedIds.has(`edge:${e.id}`) || selectedIds.has(`${e.sourceKind ?? "node"}:${e.sourceId}`) && selectedIds.has(`${e.targetKind ?? "node"}:${e.targetId}`)) : doc.edges;
+	if (nodes.length === 0 && groups.length === 0 && texts.length === 0 && edges.length === 0) return null;
+	let minX = 1e400;
+	let minY = 1e400;
+	let maxX = -1e400;
+	let maxY = -1e400;
+	for (const g of groups) {
+		const box = getEffectiveGroupBox(g);
+		const offsets = getStackLayerOffsets(g.stackCount);
+		const maxDx = offsets.length > 0 ? Math.max(...offsets.map((o) => o.dx)) : 0;
+		const maxDy = offsets.length > 0 ? Math.max(...offsets.map((o) => o.dy)) : 0;
+		const topBadgePad = offsets.length > 0 ? 12 : 0;
+		minX = Math.min(minX, box.x);
+		minY = Math.min(minY, box.y - topBadgePad);
+		maxX = Math.max(maxX, box.x + box.width + maxDx);
+		maxY = Math.max(maxY, box.y + box.height + maxDy);
+	}
+	for (const n of nodes) {
+		const offsets = getStackLayerOffsets(n.stackCount);
+		const maxDx = offsets.length > 0 ? Math.max(...offsets.map((o) => o.dx)) : 0;
+		const maxDy = offsets.length > 0 ? Math.max(...offsets.map((o) => o.dy)) : 0;
+		const topBadgePad = offsets.length > 0 ? 12 : 0;
+		minX = Math.min(minX, n.x);
+		minY = Math.min(minY, n.y - topBadgePad);
+		maxX = Math.max(maxX, n.x + n.width + maxDx);
+		maxY = Math.max(maxY, n.y + n.height + maxDy);
+	}
+	for (const t of texts) {
+		minX = Math.min(minX, t.x);
+		minY = Math.min(minY, t.y);
+		maxX = Math.max(maxX, t.x + t.width);
+		maxY = Math.max(maxY, t.y + t.height);
+	}
+	const resolveEffectiveForEdge = (id, kind = "node") => {
+		const raw = resolveEdgeEndpoint(doc, id, kind);
+		if (!raw) return null;
+		if (kind === "group" || !doc.nodes.some((n) => n.id === id) && groupById.has(id)) {
+			const grp = groupById.get(id);
+			const effectiveGrp = findOutermostCollapsed(grp.parentId) ?? grp;
+			return {
+				key: `group:${effectiveGrp.id}`,
+				box: getEffectiveGroupBox(effectiveGrp)
+			};
+		}
+		const node = doc.nodes.find((n) => n.id === id);
+		const collapsedAnc = node ? findOutermostCollapsed(node.parentId) : null;
+		if (collapsedAnc) return {
+			key: `group:${collapsedAnc.id}`,
+			box: getEffectiveGroupBox(collapsedAnc)
+		};
+		return {
+			key: `node:${id}`,
+			box: raw
+		};
+	};
+	for (const e of edges) {
+		const src = resolveEffectiveForEdge(e.sourceId, e.sourceKind);
+		const tgt = resolveEffectiveForEdge(e.targetId, e.targetKind);
+		if (!src || !tgt || src.key === tgt.key) continue;
+		const geom = computeEdgeGeometry(e, src.box, tgt.box);
+		for (const pt of geom.points) {
+			minX = Math.min(minX, pt.x - 14);
+			maxX = Math.max(maxX, pt.x + 14);
+			minY = Math.min(minY, pt.y - 14);
+			maxY = Math.max(maxY, pt.y + 14);
+		}
+		const halfLabelW = e.label.trim() ? Math.max(32, e.label.trim().length * 4.5 + 12) : 24;
+		minX = Math.min(minX, geom.midpoint.x - halfLabelW);
+		maxX = Math.max(maxX, geom.midpoint.x + halfLabelW);
+		minY = Math.min(minY, geom.midpoint.y - 24);
+		maxY = Math.max(maxY, geom.midpoint.y + 24);
+	}
+	if (!Number.isFinite(minX)) return null;
+	return {
+		minX,
+		minY,
+		maxX,
+		maxY,
+		width: Math.max(1, maxX - minX),
+		height: Math.max(1, maxY - minY)
+	};
+}
+/**
+* Finds the smallest-area group whose rectangle contains the center point of `box`.
+*/
+function findSmallestContainingGroup(groups, box, excludeGroupIds) {
+	const cx = box.x + box.width / 2;
+	const cy = box.y + box.height / 2;
+	let best = null;
+	let bestArea = 1e400;
+	for (const g of groups) {
+		if (excludeGroupIds?.has(g.id)) continue;
+		if (cx >= g.x && cx <= g.x + g.width && cy >= g.y && cy <= g.y + g.height) {
+			const area = g.width * g.height;
+			if (area < bestArea) {
+				bestArea = area;
+				best = g;
+			}
+		}
+	}
+	return best;
+}
+function getGroupDescendantIds(doc, rootGroupIds) {
+	const groupIds = new Set(rootGroupIds);
+	let changed = true;
+	while (changed) {
+		changed = false;
+		for (const g of doc.groups) if (g.parentId && groupIds.has(g.parentId) && !groupIds.has(g.id)) {
+			groupIds.add(g.id);
+			changed = true;
+		}
+	}
+	const nodeIds = /* @__PURE__ */ new Set();
+	for (const n of doc.nodes) if (n.parentId && groupIds.has(n.parentId)) nodeIds.add(n.id);
+	const textIds = /* @__PURE__ */ new Set();
+	for (const t of doc.texts) if (t.parentId && groupIds.has(t.parentId)) textIds.add(t.id);
+	return {
+		groupIds,
+		nodeIds,
+		textIds
+	};
+}
+/**
+* Infers `parentId` hierarchy from geometry for legacy v1 documents that lacked `parentId`.
+*/
+function inferContainment(doc) {
+	const groups = doc.groups.map((g) => {
+		if (g.parentId) return g;
+		const parent = findSmallestContainingGroup(doc.groups.filter((other) => other.id !== g.id && other.width * other.height > g.width * g.height), g);
+		return parent ? {
+			...g,
+			parentId: parent.id
+		} : g;
+	});
+	const nodes = doc.nodes.map((n) => {
+		if (n.parentId) return n;
+		const parent = findSmallestContainingGroup(groups, n);
+		return parent ? {
+			...n,
+			parentId: parent.id
+		} : n;
+	});
+	const texts = doc.texts.map((t) => {
+		if (t.parentId) return t;
+		const parent = findSmallestContainingGroup(groups, t);
+		return parent ? {
+			...t,
+			parentId: parent.id
+		} : t;
+	});
+	return {
+		...doc,
+		groups,
+		nodes,
+		texts
+	};
+}
+// src/utils/groupLayout.ts
+const VALID_GROUP_LAYOUTS = /* @__PURE__ */ new Set([
+	"free",
+	"vstack",
+	"hstack",
+	"grid"
+]);
+function computeGroupSummary(doc, groupId) {
+	const desc = getGroupDescendantIds(doc, [groupId]);
+	desc.groupIds.delete(groupId);
+	const nodeCount = desc.nodeIds.size;
+	const groupCount = desc.groupIds.size;
+	const textCount = desc.textIds.size;
+	const totalCount = nodeCount + groupCount + textCount;
+	if (totalCount === 0) return {
+		nodeCount: 0,
+		groupCount: 0,
+		textCount: 0,
+		totalCount: 0,
+		label: "Container kosong"
+	};
+	const parts = [];
+	if (nodeCount > 0) parts.push(`${nodeCount} komponen`);
+	if (groupCount > 0) parts.push(`${groupCount} grup`);
+	if (textCount > 0) parts.push(`${textCount} catatan`);
+	return {
+		nodeCount,
+		groupCount,
+		textCount,
+		totalCount,
+		label: parts.join(" · ")
+	};
+}
+/**
+* Computes visibility, collapsed group dimensions, child summaries, and redirected edges
+* without mutating the underlying expanded geometry of the diagram.
+*/
+function getVisibleDiagramState(doc, endpointDoc) {
+	const groupById = new Map(doc.groups.map((g) => [g.id, g]));
+	const nodeById = new Map(doc.nodes.map((n) => [n.id, n]));
+	const collapsedGroupIds = new Set(doc.groups.filter((g) => g.collapsed).map((g) => g.id));
+	const findOutermostCollapsedAncestor = (startGroupId) => {
+		let curId = startGroupId;
+		const seen = /* @__PURE__ */ new Set();
+		let outermost = null;
+		while (curId && !seen.has(curId)) {
+			seen.add(curId);
+			const grp = groupById.get(curId);
+			if (!grp) break;
+			if (grp.collapsed) outermost = grp;
+			curId = grp.parentId;
+		}
+		return outermost;
+	};
+	const hiddenGroupIds = /* @__PURE__ */ new Set();
+	for (const g of doc.groups) if (findOutermostCollapsedAncestor(g.parentId)) hiddenGroupIds.add(g.id);
+	const hiddenNodeIds = /* @__PURE__ */ new Set();
+	for (const n of doc.nodes) if (findOutermostCollapsedAncestor(n.parentId)) hiddenNodeIds.add(n.id);
+	const hiddenTextIds = /* @__PURE__ */ new Set();
+	for (const t of doc.texts) if (findOutermostCollapsedAncestor(t.parentId)) hiddenTextIds.add(t.id);
+	const visibleGroups = doc.groups.filter((g) => !hiddenGroupIds.has(g.id));
+	const visibleNodes = doc.nodes.filter((n) => !hiddenNodeIds.has(n.id));
+	const visibleTexts = doc.texts.filter((t) => !hiddenTextIds.has(t.id));
+	const effectiveGroupBoxes = /* @__PURE__ */ new Map();
+	for (const g of doc.groups) effectiveGroupBoxes.set(g.id, getEffectiveGroupBox(g));
+	const groupSummaries = /* @__PURE__ */ new Map();
+	for (const g of doc.groups) groupSummaries.set(g.id, computeGroupSummary(doc, g.id));
+	const fallbackGroupById = endpointDoc ? new Map(endpointDoc.groups.map((g) => [g.id, g])) : groupById;
+	const fallbackNodeById = endpointDoc ? new Map(endpointDoc.nodes.map((n) => [n.id, n])) : nodeById;
+	const resolveVisibleEndpoint = (id, kind = "node") => {
+		if ((kind === "group" || !fallbackNodeById.has(id) && fallbackGroupById.has(id) ? "group" : "node") === "group") {
+			const grp = fallbackGroupById.get(id);
+			if (!grp) return null;
+			const collapsedAncestor = findOutermostCollapsedAncestor(grp.parentId);
+			if (collapsedAncestor) return {
+				id: collapsedAncestor.id,
+				kind: "group",
+				box: effectiveGroupBoxes.get(collapsedAncestor.id) ?? getEffectiveGroupBox(collapsedAncestor),
+				redirected: true
+			};
+			return {
+				id: grp.id,
+				kind: "group",
+				box: effectiveGroupBoxes.get(grp.id) ?? getEffectiveGroupBox(grp),
+				redirected: false
+			};
+		}
+		const node = fallbackNodeById.get(id);
+		if (!node) return null;
+		const collapsedAncestor = findOutermostCollapsedAncestor(node.parentId);
+		if (collapsedAncestor) return {
+			id: collapsedAncestor.id,
+			kind: "group",
+			box: effectiveGroupBoxes.get(collapsedAncestor.id) ?? getEffectiveGroupBox(collapsedAncestor),
+			redirected: true
+		};
+		return {
+			id: node.id,
+			kind: "node",
+			box: node,
+			redirected: false
+		};
+	};
+	const visibleEdges = [];
+	for (const edge of doc.edges) {
+		const src = resolveVisibleEndpoint(edge.sourceId, edge.sourceKind);
+		const tgt = resolveVisibleEndpoint(edge.targetId, edge.targetKind);
+		if (!src || !tgt) continue;
+		if (src.kind === tgt.kind && src.id === tgt.id) continue;
+		visibleEdges.push({
+			edge,
+			sourceBox: src.box,
+			targetBox: tgt.box,
+			sourceId: src.id,
+			sourceKind: src.kind,
+			targetId: tgt.id,
+			targetKind: tgt.kind,
+			redirected: src.redirected || tgt.redirected
+		});
+	}
+	return {
+		collapsedGroupIds,
+		hiddenGroupIds,
+		hiddenNodeIds,
+		hiddenTextIds,
+		visibleGroups,
+		visibleNodes,
+		visibleTexts,
+		effectiveGroupBoxes,
+		groupSummaries,
+		visibleEdges,
+		resolveVisibleEndpoint
+	};
+}
+// src/utils/diagramOps.ts
+/**
+* Ensures child groups always appear after their parent groups in render/hit order.
+*/
+function sortGroupsRespectingNesting(groups) {
+	const byId = new Map(groups.map((g) => [g.id, g]));
+	const depthOf = (g) => {
+		let depth = 0;
+		let cur = g;
+		const seen = /* @__PURE__ */ new Set();
+		while (cur?.parentId && !seen.has(cur.id)) {
+			seen.add(cur.id);
+			cur = byId.get(cur.parentId);
+			if (cur) depth++;
+		}
+		return depth;
+	};
+	return [...groups].sort((a, b) => depthOf(a) - depthOf(b));
+}
 // src/utils/diagramCodec.ts
 const VALID_THEMES = /* @__PURE__ */ new Set([
 	"slate",
@@ -3745,7 +4321,11 @@ const VALID_GROUP_KINDS = /* @__PURE__ */ new Set([
 	"vpc",
 	"subnet-public",
 	"subnet-private",
-	"cluster"
+	"az",
+	"cluster",
+	"k8s-namespace",
+	"k8s-node",
+	"k8s-pod-box"
 ]);
 const VALID_ROUTINGS = /* @__PURE__ */ new Set([
 	"curved",
@@ -3829,6 +4409,9 @@ function parseAndValidateDiagramJson(rawText) {
 		const rawId = typeof g.id === "string" && g.id.trim() ? g.id.trim() : "";
 		const id = makeUniqueId(g.id, "grp-imp", idx, usedGroupIds);
 		if (rawId && !groupIdRemap.has(rawId)) groupIdRemap.set(rawId, id);
+		const stackCount = normalizeStackCount(typeof g.stackCount === "number" ? g.stackCount : void 0);
+		const layout = VALID_GROUP_LAYOUTS.has(g.layout) && g.layout !== "free" ? g.layout : void 0;
+		const collapsed = g.collapsed === true ? true : void 0;
 		return {
 			id,
 			kind: VALID_GROUP_KINDS.has(g.kind) ? g.kind : "vpc",
@@ -3840,6 +4423,9 @@ function parseAndValidateDiagramJson(rawText) {
 			height: typeof g.height === "number" && Number.isFinite(g.height) && g.height >= 120 ? g.height : 240,
 			colorTheme: VALID_THEMES.has(g.colorTheme) ? g.colorTheme : "indigo",
 			seed: typeof g.seed === "number" && Number.isFinite(g.seed) ? g.seed : randomSeed(),
+			...stackCount > 1 ? { stackCount } : {},
+			...layout ? { layout } : {},
+			...collapsed ? { collapsed } : {},
 			parentId: typeof g.parentId === "string" ? g.parentId : void 0,
 			locked: Boolean(g.locked)
 		};
@@ -3849,6 +4435,7 @@ function parseAndValidateDiagramJson(rawText) {
 		const mapped = groupIdRemap.get(g.parentId) ?? g.parentId;
 		g.parentId = mapped !== g.id && validGroupIds.has(mapped) ? mapped : void 0;
 	}
+	const sortedGroups = sortGroupsRespectingNesting(groups);
 	const usedNodeIds = /* @__PURE__ */ new Set();
 	const nodeIdRemap = /* @__PURE__ */ new Map();
 	const nodes = obj.nodes.filter((n) => Boolean(n && typeof n === "object")).map((n, idx) => {
@@ -3856,6 +4443,7 @@ function parseAndValidateDiagramJson(rawText) {
 		const id = makeUniqueId(n.id, "node-imp", idx, usedNodeIds);
 		if (rawId && !nodeIdRemap.has(rawId)) nodeIdRemap.set(rawId, id);
 		const rawParent = typeof n.parentId === "string" ? groupIdRemap.get(n.parentId) ?? n.parentId : void 0;
+		const stackCount = normalizeStackCount(typeof n.stackCount === "number" ? n.stackCount : void 0);
 		return {
 			id,
 			type: typeof n.type === "string" ? n.type : "server",
@@ -3869,6 +4457,7 @@ function parseAndValidateDiagramJson(rawText) {
 			height: typeof n.height === "number" && Number.isFinite(n.height) && n.height >= 60 ? n.height : 76,
 			colorTheme: VALID_THEMES.has(n.colorTheme) ? n.colorTheme : "slate",
 			seed: typeof n.seed === "number" && Number.isFinite(n.seed) ? n.seed : randomSeed(),
+			...stackCount > 1 ? { stackCount } : {},
 			parentId: rawParent && validGroupIds.has(rawParent) ? rawParent : void 0,
 			locked: Boolean(n.locked)
 		};
@@ -3918,21 +4507,28 @@ function parseAndValidateDiagramJson(rawText) {
 			routing,
 			arrowHead,
 			colorTheme: VALID_THEMES.has(e.colorTheme) ? e.colorTheme : "slate",
-			seed: typeof e.seed === "number" && Number.isFinite(e.seed) ? e.seed : randomSeed()
+			seed: typeof e.seed === "number" && Number.isFinite(e.seed) ? e.seed : randomSeed(),
+			...e.animated === true ? { animated: true } : {}
 		};
 	}).filter((e) => e !== null);
 	let doc = {
 		version: 2,
 		title: typeof obj.title === "string" && obj.title.trim() ? obj.title.trim() : "Imported Architecture",
 		updatedAt: typeof obj.updatedAt === "string" ? obj.updatedAt : (/* @__PURE__ */ new Date()).toISOString(),
-		groups,
+		groups: sortedGroups,
 		nodes,
 		texts,
 		edges
 	};
 	const incomingVersion = typeof obj.version === "number" ? obj.version : 1;
-	const hasAnyParent = groups.some((g) => g.parentId) || nodes.some((n) => n.parentId);
-	if (incomingVersion < 2 && !hasAnyParent && groups.length > 0) doc = inferContainment(doc);
+	const hasAnyParent = sortedGroups.some((g) => g.parentId) || nodes.some((n) => n.parentId);
+	if (incomingVersion < 2 && !hasAnyParent && sortedGroups.length > 0) {
+		doc = inferContainment(doc);
+		doc = {
+			...doc,
+			groups: sortGroupsRespectingNesting(doc.groups)
+		};
+	}
 	return {
 		ok: true,
 		doc
@@ -3980,6 +4576,9 @@ function buildDiagramSvgString(doc, options, selection, embeddedFontCss = "") {
 				height: g.height,
 				colorTheme: g.colorTheme,
 				seed: g.seed,
+				...g.stackCount && g.stackCount > 1 ? { stackCount: g.stackCount } : {},
+				...g.layout && g.layout !== "free" ? { layout: g.layout } : {},
+				...g.collapsed ? { collapsed: true } : {},
 				parentId: g.parentId,
 				locked: Boolean(g.locked)
 			})),
@@ -3996,6 +4595,7 @@ function buildDiagramSvgString(doc, options, selection, embeddedFontCss = "") {
 				height: n.height,
 				colorTheme: n.colorTheme,
 				seed: n.seed,
+				...n.stackCount && n.stackCount > 1 ? { stackCount: n.stackCount } : {},
 				parentId: n.parentId,
 				locked: Boolean(n.locked)
 			})),
@@ -4025,7 +4625,8 @@ function buildDiagramSvgString(doc, options, selection, embeddedFontCss = "") {
 				routing: e.routing,
 				arrowHead: e.arrowHead,
 				colorTheme: e.colorTheme,
-				seed: e.seed
+				seed: e.seed,
+				...e.animated ? { animated: true } : {}
 			}))
 		};
 		const encoded = encodeUtf8Base64(JSON.stringify(canonicalDoc));
@@ -4034,25 +4635,47 @@ function buildDiagramSvgString(doc, options, selection, embeddedFontCss = "") {
 	if (embeddedFontCss) parts.push(`<defs><style><![CDATA[${embeddedFontCss}]]></style></defs>`);
 	if (options.background === "white") parts.push(`<rect x="0" y="0" width="${width}" height="${height}" fill="#ffffff"/>`);
 	parts.push(`<g transform="translate(${offsetX}, ${offsetY})">`);
-	for (const group of filteredDoc.groups) {
+	const visible = getVisibleDiagramState(filteredDoc, doc);
+	for (const group of visible.visibleGroups) {
+		const box = visible.effectiveGroupBoxes.get(group.id) ?? group;
 		const theme = COLOR_THEMES[group.colorTheme] ?? COLOR_THEMES.indigo;
-		const isDashed = group.kind !== "cluster";
-		const paths = generateGroupSketchPaths(group.width, group.height, theme.groupFill, theme.groupStroke, group.seed, isDashed);
-		parts.push(`<g transform="translate(${group.x}, ${group.y})">`);
+		const styleMeta = GROUP_STYLE_MAP[group.kind] ?? GROUP_STYLE_MAP.vpc;
+		const paths = generateGroupSketchPaths(box.width, box.height, theme.groupFill, theme.groupStroke, group.seed, styleMeta.dashed, group.stackCount, styleMeta.strokeDash);
+		const header = getGroupHeaderLayout(box.width, group.label, group.meta, group.stackCount);
+		const headerIconPaths = ICON_PATHS[styleMeta.iconKey] ?? ICON_PATHS.server;
+		const headerClipId = `svg-grp-clip-${escapeXml(group.id)}`;
+		const badge = getStackBadgeLayout(box.width, group.stackCount);
+		parts.push(`<g transform="translate(${box.x}, ${box.y})">`);
 		for (const p of paths) {
 			const dashAttr = p.strokeLineDash ? ` stroke-dasharray="${p.strokeLineDash.join(" ")}"` : "";
 			parts.push(`<path d="${p.d}" fill="${p.fill}" stroke="${p.stroke}" stroke-width="${p.strokeWidth}" stroke-linecap="round" stroke-linejoin="round"${dashAttr}/>`);
 		}
-		const metaPart = group.meta ? `<tspan dx="8" fill="#64748b" font-size="11" font-weight="400" font-family="'JetBrains Mono', monospace">· ${escapeXml(group.meta)}</tspan>` : "";
-		parts.push(`<text x="12" y="-8" fill="${theme.stroke}" font-size="14" font-weight="600" font-family="'Architects Daughter', cursive, sans-serif">${escapeXml(group.label)}${metaPart}</text>`);
+		parts.push(`<rect x="${header.x}" y="${header.y}" width="${header.width}" height="${header.height}" rx="7" fill="#ffffff" fill-opacity="0.92" stroke="${theme.groupStroke}" stroke-opacity="0.35" stroke-width="1"/>`);
+		parts.push(`<g transform="translate(${header.x + GROUP_HEADER_LAYOUT.paddingX}, ${header.y + (header.height - header.iconSize) / 2}) scale(${header.iconSize / 24})" fill="none" stroke="${theme.stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">`);
+		for (const d of headerIconPaths) parts.push(`<path d="${d}"/>`);
+		parts.push("</g>");
+		const metaPart = group.meta ? `<tspan dx="6" fill="#64748b" font-size="10.5" font-weight="400" font-family="'JetBrains Mono', monospace">· ${escapeXml(group.meta)}</tspan>` : "";
+		parts.push(`<clipPath id="${headerClipId}"><rect x="${header.textX}" y="${header.y}" width="${header.clipWidth}" height="${header.height}"/></clipPath>`);
+		parts.push(`<g clip-path="url(#${headerClipId})">`);
+		parts.push(`<text x="${header.textX}" y="${header.y + header.height / 2 + .5}" dominant-baseline="middle" fill="${theme.stroke}" font-size="13" font-weight="600" font-family="'Architects Daughter', cursive, sans-serif">${escapeXml(group.label)}${metaPart}</text>`);
+		parts.push("</g>");
+		if (group.collapsed) {
+			const summaryLabel = visible.groupSummaries.get(group.id)?.label ?? "Container kosong";
+			parts.push(`<text x="14" y="${Math.min(box.height - 14, 48)}" dominant-baseline="middle" fill="#64748b" font-size="10.5" font-family="'JetBrains Mono', monospace">${escapeXml(summaryLabel)}</text>`);
+		}
+		if (badge) {
+			parts.push(`<g transform="translate(${badge.x}, ${badge.y})">`);
+			parts.push(`<rect x="0" y="0" width="${badge.width}" height="${badge.height}" rx="10" fill="${theme.stroke}" stroke="#ffffff" stroke-width="1.5"/>`);
+			parts.push(`<text x="${badge.width / 2}" y="${badge.height / 2 + .5}" text-anchor="middle" dominant-baseline="middle" fill="#ffffff" font-size="11" font-weight="700" font-family="'JetBrains Mono', monospace">${escapeXml(badge.label)}</text>`);
+			parts.push("</g>");
+		}
 		parts.push("</g>");
 	}
-	for (const edge of filteredDoc.edges) {
-		const src = resolveEdgeEndpoint(doc, edge.sourceId, edge.sourceKind);
-		const tgt = resolveEdgeEndpoint(doc, edge.targetId, edge.targetKind);
-		if (!src || !tgt) continue;
+	for (const item of visible.visibleEdges) {
+		const { edge, sourceBox: src, targetBox: tgt } = item;
 		const geom = computeEdgeGeometry(edge, src, tgt);
-		const paths = generateEdgeSketchPaths(geom, (COLOR_THEMES[edge.colorTheme] ?? COLOR_THEMES.slate).stroke, edge.seed, edge.lineStyle === "dashed", edge.arrowHead);
+		const theme = COLOR_THEMES[edge.colorTheme] ?? COLOR_THEMES.slate;
+		const paths = generateEdgeSketchPaths(geom, theme.stroke, edge.seed, edge.lineStyle === "dashed", edge.arrowHead);
 		parts.push("<g>");
 		for (const p of paths) {
 			const dashAttr = p.strokeLineDash ? ` stroke-dasharray="${p.strokeLineDash.join(" ")}"` : "";
@@ -4063,17 +4686,19 @@ function buildDiagramSvgString(doc, options, selection, embeddedFontCss = "") {
 			const labelWidth = Math.max(46, labelText.length * 7.6 + 16);
 			parts.push(`<g transform="translate(${geom.midpoint.x}, ${geom.midpoint.y})"><rect x="${-labelWidth / 2}" y="-11" width="${labelWidth}" height="22" rx="5" fill="#ffffff" fill-opacity="0.94" stroke="#e2e8f0" stroke-width="0.8"/><text x="0" y="1" text-anchor="middle" dominant-baseline="middle" fill="#1e293b" font-size="12.5" font-family="'Architects Daughter', cursive, sans-serif">${escapeXml(labelText)}</text></g>`);
 		}
+		if (edge.animated) parts.push(`<path d="${geom.svgPath}" fill="none" stroke="${theme.stroke}" stroke-width="3.4" stroke-linecap="round" stroke-dasharray="0.1 15" opacity="0.9"><animate attributeName="stroke-dashoffset" from="0" to="-15.1" dur="0.9s" repeatCount="indefinite"/></path>`);
 		parts.push("</g>");
 	}
-	for (const node of filteredDoc.nodes) {
+	for (const node of visible.visibleNodes) {
 		const theme = COLOR_THEMES[node.colorTheme] ?? COLOR_THEMES.slate;
-		const paths = generateNodeSketchPaths(node.width, node.height, theme.fill, theme.stroke, node.seed);
+		const paths = generateNodeSketchPaths(node.width, node.height, theme.fill, theme.stroke, node.seed, node.stackCount);
 		const iconPaths = ICON_PATHS[node.iconKey] ?? ICON_PATHS.server;
 		const iconBoxSize = 36;
 		const iconBoxX = 12;
 		const iconBoxY = (node.height - iconBoxSize) / 2;
 		const textX = 58;
 		const clipId = `svg-clip-${escapeXml(node.id)}`;
+		const badge = getStackBadgeLayout(node.width, node.stackCount);
 		parts.push(`<g transform="translate(${node.x}, ${node.y})">`);
 		for (const p of paths) parts.push(`<path d="${p.d}" fill="${p.fill}" stroke="${p.stroke}" stroke-width="${p.strokeWidth}" stroke-linecap="round" stroke-linejoin="round"/>`);
 		parts.push(`<rect x="${iconBoxX}" y="${iconBoxY}" width="${iconBoxSize}" height="${iconBoxSize}" rx="8" fill="${theme.iconBg}"/>`);
@@ -4084,9 +4709,16 @@ function buildDiagramSvgString(doc, options, selection, embeddedFontCss = "") {
 		parts.push(`<g clip-path="url(#${clipId})">`);
 		parts.push(`<text x="${textX}" y="${node.sublabel ? node.height / 2 - 7 : node.height / 2 + 1}" dominant-baseline="middle" fill="#0f172a" font-size="13" font-weight="600" font-family="'Architects Daughter', cursive, sans-serif">${escapeXml(node.label)}</text>`);
 		if (node.sublabel) parts.push(`<text x="${textX}" y="${node.height / 2 + 13}" dominant-baseline="middle" fill="#64748b" font-size="10.5" font-family="'JetBrains Mono', monospace">${escapeXml(node.sublabel)}</text>`);
-		parts.push("</g></g>");
+		parts.push("</g>");
+		if (badge) {
+			parts.push(`<g transform="translate(${badge.x}, ${badge.y})">`);
+			parts.push(`<rect x="0" y="0" width="${badge.width}" height="${badge.height}" rx="10" fill="${theme.stroke}" stroke="#ffffff" stroke-width="1.5"/>`);
+			parts.push(`<text x="${badge.width / 2}" y="${badge.height / 2 + .5}" text-anchor="middle" dominant-baseline="middle" fill="#ffffff" font-size="11" font-weight="700" font-family="'JetBrains Mono', monospace">${escapeXml(badge.label)}</text>`);
+			parts.push("</g>");
+		}
+		parts.push("</g>");
 	}
-	for (const item of filteredDoc.texts) {
+	for (const item of visible.visibleTexts) {
 		const theme = COLOR_THEMES[item.colorTheme] ?? COLOR_THEMES.amber;
 		parts.push(`<g transform="translate(${item.x}, ${item.y})">`);
 		if (item.variant === "note") {
@@ -4131,6 +4763,7 @@ const TERMINAL_DATA_TYPES = /* @__PURE__ */ new Set([
 	"storage",
 	"k8s-pvc",
 	"k8s-config",
+	"k8s-secret",
 	"aws-s3",
 	"aws-rds",
 	"aws-dynamodb",
@@ -4353,8 +4986,70 @@ function autoLayoutDiagram(doc, options = {}) {
 		}
 		const placed = [];
 		const primaryGap = 80;
-		const crossGap = direction === "LR" ? 40 : 60;
-		if (items.length > 0) {
+		const crossGap = direction === "LR" ? 44 : 60;
+		const explicitLayout = (scopeKey === ROOT_KEY ? void 0 : groupMap.get(scopeKey))?.layout;
+		if (items.length > 0 && explicitLayout && explicitLayout !== "free") {
+			const stackGap = 24;
+			const ordered = [...items].sort((a, b) => a.id.localeCompare(b.id));
+			if (explicitLayout === "vstack") {
+				let curY = 0;
+				for (const it of ordered) {
+					placed.push({
+						kind: it.kind,
+						id: it.id,
+						x: 0,
+						y: curY,
+						width: it.width,
+						height: it.height
+					});
+					curY = ceilGrid(curY + it.height + stackGap, grid);
+				}
+			} else if (explicitLayout === "hstack") {
+				let curX = 0;
+				for (const it of ordered) {
+					placed.push({
+						kind: it.kind,
+						id: it.id,
+						x: curX,
+						y: 0,
+						width: it.width,
+						height: it.height
+					});
+					curX = ceilGrid(curX + it.width + stackGap, grid);
+				}
+			} else {
+				const cols = Math.max(2, Math.ceil(Math.sqrt(ordered.length)));
+				const colW = new Array(cols).fill(0);
+				const rows = Math.ceil(ordered.length / cols);
+				const rowH = new Array(rows).fill(0);
+				ordered.forEach((it, i) => {
+					colW[i % cols] = Math.max(colW[i % cols], it.width);
+					rowH[Math.floor(i / cols)] = Math.max(rowH[Math.floor(i / cols)], it.height);
+				});
+				const colX = [];
+				let cx = 0;
+				for (let c = 0; c < cols; c++) {
+					colX.push(cx);
+					cx = ceilGrid(cx + colW[c] + stackGap, grid);
+				}
+				const rowY = [];
+				let cy = 0;
+				for (let r = 0; r < rows; r++) {
+					rowY.push(cy);
+					cy = ceilGrid(cy + rowH[r] + stackGap, grid);
+				}
+				ordered.forEach((it, i) => {
+					placed.push({
+						kind: it.kind,
+						id: it.id,
+						x: colX[i % cols],
+						y: rowY[Math.floor(i / cols)],
+						width: it.width,
+						height: it.height
+					});
+				});
+			}
+		} else if (items.length > 0) {
 			if (direction === "LR") {
 				const colHeights = rankKeys.map((r) => {
 					const list = layers.get(r);
@@ -4459,9 +5154,9 @@ function autoLayoutDiagram(doc, options = {}) {
 				height: maxY - minY
 			};
 		}
-		const padTop = directGroups.length > 0 ? 60 : 40;
-		const padSide = 40;
-		const padBottom = 40;
+		const padTop = directGroups.length > 0 ? 58 : 52;
+		const padSide = 44;
+		const padBottom = 44;
 		const shifted = placed.map((p) => ({
 			...p,
 			x: roundGrid(p.x - minX + padSide, grid),
@@ -4471,7 +5166,7 @@ function autoLayoutDiagram(doc, options = {}) {
 		const contentW = maxX - minX;
 		const contentH = maxY - minY;
 		return {
-			width: Math.max(200, ceilGrid(contentW + 80, grid)),
+			width: Math.max(200, ceilGrid(contentW + 88, grid)),
 			height: Math.max(140, ceilGrid(contentH + padTop + padBottom, grid))
 		};
 	};
@@ -4507,13 +5202,13 @@ function autoLayoutDiagram(doc, options = {}) {
 		}
 	};
 	propagate(ROOT_KEY, 0, 0);
-	const nextGroups = doc.groups.map((g) => {
+	const nextGroups = sortGroupsRespectingNesting(doc.groups.map((g) => {
 		const pos = absGroupPos.get(g.id);
 		return pos ? {
 			...g,
 			...pos
 		} : g;
-	});
+	}));
 	const nextNodes = doc.nodes.map((n) => {
 		const pos = absNodePos.get(n.id);
 		return pos ? {
@@ -4585,6 +5280,9 @@ function hydrateAndLayoutSemanticSpec(raw, options = {}) {
 	const groups = (Array.isArray(raw.groups) ? raw.groups.filter(isPlainObject$1) : []).map((g, idx) => {
 		const kind = VALID_GROUP_KINDS.has(g.kind) ? g.kind : "vpc";
 		const def = catalogGrpByKind.get(kind);
+		const stackCount = normalizeStackCount(typeof g.stackCount === "number" ? g.stackCount : void 0);
+		const layout = VALID_GROUP_LAYOUTS.has(g.layout) && g.layout !== "free" ? g.layout : void 0;
+		const collapsed = g.collapsed === true ? true : void 0;
 		return {
 			id: typeof g.id === "string" && g.id.trim() ? g.id.trim() : `grp-${idx + 1}`,
 			kind,
@@ -4596,6 +5294,9 @@ function hydrateAndLayoutSemanticSpec(raw, options = {}) {
 			height: typeof g.height === "number" && Number.isFinite(g.height) && g.height >= 120 ? g.height : def?.defaultHeight ?? 240,
 			colorTheme: VALID_THEMES.has(g.colorTheme) ? g.colorTheme : def?.colorTheme ?? "indigo",
 			seed: typeof g.seed === "number" && Number.isFinite(g.seed) ? g.seed : seedCounter++,
+			...stackCount > 1 ? { stackCount } : {},
+			...layout ? { layout } : {},
+			...collapsed ? { collapsed } : {},
 			parentId: typeof g.parentId === "string" && g.parentId.trim() ? g.parentId.trim() : void 0,
 			locked: Boolean(g.locked)
 		};
@@ -4607,6 +5308,7 @@ function hydrateAndLayoutSemanticSpec(raw, options = {}) {
 		const provider = VALID_PROVIDERS.has(n.provider) ? n.provider : comp?.provider ?? "generic";
 		const iconKey = typeof n.iconKey === "string" && ICON_PATHS[n.iconKey] ? n.iconKey : comp?.iconKey ?? "server";
 		const colorTheme = VALID_THEMES.has(n.colorTheme) ? n.colorTheme : comp?.colorTheme ?? "slate";
+		const stackCount = normalizeStackCount(typeof n.stackCount === "number" ? n.stackCount : void 0);
 		return {
 			id: typeof n.id === "string" && n.id.trim() ? n.id.trim() : `node-${idx + 1}`,
 			type,
@@ -4620,6 +5322,7 @@ function hydrateAndLayoutSemanticSpec(raw, options = {}) {
 			height: typeof n.height === "number" && Number.isFinite(n.height) && n.height >= 60 ? n.height : 76,
 			colorTheme,
 			seed: typeof n.seed === "number" && Number.isFinite(n.seed) ? n.seed : seedCounter++,
+			...stackCount > 1 ? { stackCount } : {},
 			parentId: typeof n.parentId === "string" && n.parentId.trim() ? n.parentId.trim() : void 0,
 			locked: Boolean(n.locked)
 		};
@@ -4662,7 +5365,8 @@ function hydrateAndLayoutSemanticSpec(raw, options = {}) {
 			routing: VALID_ROUTINGS.has(e.routing) ? e.routing : "curved",
 			arrowHead: VALID_ARROWS.has(e.arrowHead) ? e.arrowHead : "end",
 			colorTheme: VALID_THEMES.has(e.colorTheme) ? e.colorTheme : "slate",
-			seed: typeof e.seed === "number" && Number.isFinite(e.seed) ? e.seed : seedCounter++
+			seed: typeof e.seed === "number" && Number.isFinite(e.seed) ? e.seed : seedCounter++,
+			...e.animated === true ? { animated: true } : {}
 		};
 	}).filter((e) => e !== null);
 	return {
@@ -4761,6 +5465,16 @@ function checkColorTheme(raw, kind, id, errors) {
 		severity: "error",
 		code: "INVALID_COLOR_THEME",
 		message: `${kind} "${id}" has unknown colorTheme "${String(raw.colorTheme)}". Valid themes: ${[...VALID_THEMES].join(", ")}.`,
+		elementKind: kind,
+		elementId: id
+	});
+}
+function checkStackCount(raw, kind, id, errors) {
+	if (raw.stackCount === void 0) return;
+	if (typeof raw.stackCount !== "number" || !Number.isFinite(raw.stackCount) || !Number.isInteger(raw.stackCount) || raw.stackCount < 1 || raw.stackCount > 99) errors.push({
+		severity: "error",
+		code: "INVALID_STACK_COUNT",
+		message: `${kind} "${id}" has invalid stackCount "${String(raw.stackCount)}". Expected an integer between 1 and 99.`,
 		elementKind: kind,
 		elementId: id
 	});
@@ -4886,6 +5600,21 @@ function validateDiagramJson(rawText, options = {}) {
 			elementId: id
 		});
 		checkColorTheme(entry, "group", id, errors);
+		checkStackCount(entry, "group", id, errors);
+		if (entry.layout !== void 0 && !VALID_GROUP_LAYOUTS.has(entry.layout)) errors.push({
+			severity: "error",
+			code: "INVALID_GROUP_LAYOUT",
+			message: `group "${id}" has invalid layout "${String(entry.layout)}". Valid layouts: ${[...VALID_GROUP_LAYOUTS].join(", ")}.`,
+			elementKind: "group",
+			elementId: id
+		});
+		if (entry.collapsed !== void 0 && typeof entry.collapsed !== "boolean") errors.push({
+			severity: "error",
+			code: "INVALID_GROUP_COLLAPSED",
+			message: `group "${id}" has invalid collapsed value "${String(entry.collapsed)}". Expected a boolean.`,
+			elementKind: "group",
+			elementId: id
+		});
 		const box = checkBoxGeometry(entry, "group", id, 160, 120, errors);
 		if (box && unique) groupBoxes.push(box);
 	});
@@ -4956,7 +5685,7 @@ function validateDiagramJson(rawText, options = {}) {
 		if (typeof entry.type === "string" && entry.type.trim() && !KNOWN_COMPONENT_TYPES.has(entry.type)) warnings.push({
 			severity: "warning",
 			code: "UNKNOWN_NODE_TYPE",
-			message: `node "${id}" uses custom/unlisted type "${entry.type}" (not one of the 48 catalog component IDs).`,
+			message: `node "${id}" uses custom/unlisted type "${entry.type}" (not one of the ${CATALOG_COMPONENTS.length} catalog component IDs).`,
 			elementKind: "node",
 			elementId: id
 		});
@@ -4968,6 +5697,7 @@ function validateDiagramJson(rawText, options = {}) {
 			elementId: id
 		});
 		checkColorTheme(entry, "node", id, errors);
+		checkStackCount(entry, "node", id, errors);
 		const box = checkBoxGeometry(entry, "node", id, 110, 60, errors);
 		if (box && unique) {
 			nodeBoxes.push(box);
@@ -5109,6 +5839,13 @@ function validateDiagramJson(rawText, options = {}) {
 			severity: "error",
 			code: "INVALID_LINE_STYLE",
 			message: `edge "${id}" has invalid lineStyle "${String(entry.lineStyle)}". Valid: solid, dashed.`,
+			elementKind: "edge",
+			elementId: id
+		});
+		if (entry.animated !== void 0 && typeof entry.animated !== "boolean") errors.push({
+			severity: "error",
+			code: "INVALID_EDGE_ANIMATED",
+			message: `edge "${id}" has invalid animated "${String(entry.animated)}". Must be a boolean.`,
 			elementKind: "edge",
 			elementId: id
 		});
@@ -11806,6 +12543,7 @@ const COMP_BY_ID = new Map(CATALOG_COMPONENTS.map((c) => [c.id, c]));
 function makeCatalogNode(params) {
 	const comp = COMP_BY_ID.get(params.catalogId) ?? COMP_BY_ID.get("server");
 	const label = params.label.trim() || comp.label;
+	const stackCount = normalizeStackCount(params.stackCount);
 	return {
 		id: params.id,
 		type: comp.id,
@@ -11819,6 +12557,7 @@ function makeCatalogNode(params) {
 		height: 76,
 		colorTheme: params.colorThemeOverride ?? comp.colorTheme,
 		seed: params.seed,
+		...stackCount > 1 ? { stackCount } : {},
 		parentId: params.parentId
 	};
 }
@@ -12036,16 +12775,33 @@ function labelsMatchSelector(selector, labels) {
 	if (keys.length === 0) return false;
 	return keys.every((k) => String(labels[k]) === String(selector[k]));
 }
+function extractContainerList(rawList, isInit) {
+	if (!Array.isArray(rawList)) return [];
+	const items = [];
+	for (const c of rawList) {
+		if (!isRecord(c)) continue;
+		const name = typeof c.name === "string" && c.name.trim() ? c.name.trim() : isInit ? "init" : "app";
+		const image = formatImageTag(c.image);
+		items.push({
+			name,
+			image,
+			isInit
+		});
+	}
+	return items;
+}
 function extractWorkloadMeta(res) {
 	const spec = isRecord(res.raw.spec) ? res.raw.spec : void 0;
 	if (res.kind === "Pod") {
 		const meta = isRecord(res.raw.metadata) ? res.raw.metadata : void 0;
 		const labels = meta && isRecord(meta.labels) ? meta.labels : void 0;
-		const containers = spec && Array.isArray(spec.containers) ? spec.containers : [];
+		const containers = [...extractContainerList(spec?.initContainers, true), ...extractContainerList(spec?.containers, false)];
 		return {
 			podSpec: spec,
 			podLabels: labels,
-			sublabel: (isRecord(containers[0]) ? formatImageTag(containers[0].image) : "") || "Pod"
+			replicas: 1,
+			containers,
+			sublabel: (containers.find((c) => !c.isInit)?.image ?? containers[0]?.image ?? "") || "Pod"
 		};
 	}
 	const jobSpec = res.kind === "CronJob" && spec && isRecord(spec.jobTemplate) && isRecord(spec.jobTemplate.spec) ? spec.jobTemplate.spec : spec;
@@ -12053,11 +12809,14 @@ function extractWorkloadMeta(res) {
 	const tplMeta = template && isRecord(template.metadata) ? template.metadata : void 0;
 	const tplLabels = tplMeta && isRecord(tplMeta.labels) ? tplMeta.labels : void 0;
 	const podSpec = template && isRecord(template.spec) ? template.spec : void 0;
-	const containers = podSpec && Array.isArray(podSpec.containers) ? podSpec.containers : [];
+	const containers = [...extractContainerList(podSpec?.initContainers, true), ...extractContainerList(podSpec?.containers, false)];
+	const firstImg = containers.find((c) => !c.isInit)?.image ?? containers[0]?.image ?? "";
 	return {
 		podSpec,
 		podLabels: tplLabels,
-		sublabel: [isRecord(containers[0]) ? formatImageTag(containers[0].image) : "", typeof spec?.replicas === "number" ? `${spec.replicas}x` : ""].filter(Boolean).join(" · ") || res.kind
+		replicas: normalizeStackCount(typeof spec?.replicas === "number" ? spec.replicas : void 0),
+		containers,
+		sublabel: firstImg || res.kind
 	};
 }
 function importKubernetesYaml(docs, options, warnings) {
@@ -12094,24 +12853,25 @@ function importKubernetesYaml(docs, options, warnings) {
 		nsGroupId.set(ns, gid);
 		groups.push({
 			id: gid,
-			kind: "cluster",
-			label: ns === "default" ? "K8s Cluster" : `Namespace: ${ns}`,
+			kind: "k8s-namespace",
+			label: `Namespace: ${ns}`,
 			meta: ns,
 			x: 0,
 			y: 0,
 			width: 560,
 			height: 360,
-			colorTheme: "violet",
+			colorTheme: "indigo",
 			seed: seed++
 		});
 	}
 	const nodes = [];
-	const resNodeId = /* @__PURE__ */ new Map();
+	const resEndpoint = /* @__PURE__ */ new Map();
 	const keyOf = (ns, cat, name) => `${ns}::${cat}::${name}`;
 	const WORKLOAD_KINDS = /* @__PURE__ */ new Set([
 		"Deployment",
 		"StatefulSet",
 		"DaemonSet",
+		"ReplicaSet",
 		"Pod",
 		"Job",
 		"CronJob"
@@ -12119,6 +12879,7 @@ function importKubernetesYaml(docs, options, warnings) {
 	const workloads = [];
 	const services = [];
 	const ingresses = [];
+	const hpas = [];
 	for (const r of resources) {
 		if (r.kind === "Namespace") continue;
 		const parentId = nsGroupId.get(r.namespace);
@@ -12127,7 +12888,10 @@ function importKubernetesYaml(docs, options, warnings) {
 			const spec = isRecord(r.raw.spec) ? r.raw.spec : {};
 			const rules = Array.isArray(spec.rules) ? spec.rules : [];
 			const firstHost = isRecord(rules[0]) && typeof rules[0].host === "string" ? rules[0].host : "";
-			resNodeId.set(keyOf(r.namespace, "Ingress", r.name), nid);
+			resEndpoint.set(keyOf(r.namespace, "Ingress", r.name), {
+				id: nid,
+				kind: "node"
+			});
 			nodes.push(makeCatalogNode({
 				id: nid,
 				catalogId: "k8s-ingress",
@@ -12146,7 +12910,10 @@ function importKubernetesYaml(docs, options, warnings) {
 			const svcType = typeof spec.type === "string" ? spec.type : "ClusterIP";
 			const ports = Array.isArray(spec.ports) ? spec.ports : [];
 			const firstPort = isRecord(ports[0]) && ports[0].port !== void 0 ? `:${String(ports[0].port)}` : "";
-			resNodeId.set(keyOf(r.namespace, "Service", r.name), nid);
+			resEndpoint.set(keyOf(r.namespace, "Service", r.name), {
+				id: nid,
+				kind: "node"
+			});
 			nodes.push(makeCatalogNode({
 				id: nid,
 				catalogId: "k8s-service",
@@ -12160,27 +12927,104 @@ function importKubernetesYaml(docs, options, warnings) {
 				nodeId: nid
 			});
 		} else if (WORKLOAD_KINDS.has(r.kind)) {
-			const nid = `node-wl-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`;
 			const meta = extractWorkloadMeta(r);
-			resNodeId.set(keyOf(r.namespace, "Workload", r.name), nid);
+			if (meta.containers.length > 1) {
+				const podBoxId = `grp-pod-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`;
+				groups.push({
+					id: podBoxId,
+					kind: "k8s-pod-box",
+					label: r.name,
+					meta: r.kind,
+					x: 0,
+					y: 0,
+					width: 300,
+					height: 220,
+					colorTheme: "sky",
+					seed: seed++,
+					...meta.replicas > 1 ? { stackCount: meta.replicas } : {},
+					layout: "vstack",
+					parentId
+				});
+				meta.containers.forEach((c, idx) => {
+					nodes.push(makeCatalogNode({
+						id: `node-ctr-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}-${sanitizeId(c.name)}-${idx}`,
+						catalogId: "k8s-container",
+						label: c.name,
+						sublabel: c.isInit ? `init · ${c.image || "container"}` : c.image || "container",
+						seed: seed++,
+						parentId: podBoxId,
+						colorThemeOverride: c.isInit ? "amber" : idx === 0 ? "sky" : "violet"
+					}));
+				});
+				resEndpoint.set(keyOf(r.namespace, "Workload", r.name), {
+					id: podBoxId,
+					kind: "group"
+				});
+				resEndpoint.set(keyOf(r.namespace, r.kind, r.name), {
+					id: podBoxId,
+					kind: "group"
+				});
+				workloads.push({
+					...r,
+					endpointId: podBoxId,
+					endpointKind: "group",
+					podSpec: meta.podSpec,
+					podLabels: meta.podLabels
+				});
+			} else {
+				const nid = `node-wl-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`;
+				const isDeploy = r.kind === "Deployment" || r.kind === "StatefulSet" || r.kind === "ReplicaSet";
+				resEndpoint.set(keyOf(r.namespace, "Workload", r.name), {
+					id: nid,
+					kind: "node"
+				});
+				resEndpoint.set(keyOf(r.namespace, r.kind, r.name), {
+					id: nid,
+					kind: "node"
+				});
+				nodes.push(makeCatalogNode({
+					id: nid,
+					catalogId: isDeploy ? "k8s-deployment" : "k8s-pod",
+					label: r.name,
+					sublabel: meta.sublabel,
+					seed: seed++,
+					stackCount: meta.replicas > 1 ? meta.replicas : void 0,
+					parentId
+				}));
+				workloads.push({
+					...r,
+					endpointId: nid,
+					endpointKind: "node",
+					podSpec: meta.podSpec,
+					podLabels: meta.podLabels
+				});
+			}
+		} else if (r.kind === "HorizontalPodAutoscaler") {
+			const nid = `node-hpa-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`;
+			const spec = isRecord(r.raw.spec) ? r.raw.spec : {};
+			const minR = typeof spec.minReplicas === "number" ? spec.minReplicas : 1;
+			const maxR = typeof spec.maxReplicas === "number" ? spec.maxReplicas : void 0;
 			nodes.push(makeCatalogNode({
 				id: nid,
-				catalogId: "k8s-pod",
+				catalogId: "k8s-hpa",
 				label: r.name,
-				sublabel: meta.sublabel,
+				sublabel: maxR !== void 0 ? `HPA ${minR}-${maxR}x` : "HPA Autoscale",
 				seed: seed++,
 				parentId
 			}));
-			workloads.push({
+			hpas.push({
 				...r,
 				nodeId: nid
 			});
 		} else if (r.kind === "ConfigMap" || r.kind === "Secret") {
 			const nid = `node-cfg-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`;
-			resNodeId.set(keyOf(r.namespace, r.kind, r.name), nid);
+			resEndpoint.set(keyOf(r.namespace, r.kind, r.name), {
+				id: nid,
+				kind: "node"
+			});
 			nodes.push(makeCatalogNode({
 				id: nid,
-				catalogId: "k8s-config",
+				catalogId: r.kind === "Secret" ? "k8s-secret" : "k8s-config",
 				label: r.name,
 				sublabel: r.kind,
 				seed: seed++,
@@ -12191,7 +13035,10 @@ function importKubernetesYaml(docs, options, warnings) {
 			const spec = isRecord(r.raw.spec) ? r.raw.spec : {};
 			const resReq = isRecord(spec.resources) && isRecord(spec.resources.requests) ? spec.resources.requests : {};
 			const storageSize = typeof resReq.storage === "string" ? resReq.storage : "";
-			resNodeId.set(keyOf(r.namespace, "PVC", r.name), nid);
+			resEndpoint.set(keyOf(r.namespace, "PVC", r.name), {
+				id: nid,
+				kind: "node"
+			});
 			nodes.push(makeCatalogNode({
 				id: nid,
 				catalogId: "k8s-pvc",
@@ -12204,18 +13051,18 @@ function importKubernetesYaml(docs, options, warnings) {
 	}
 	const edges = [];
 	const seenEdges = /* @__PURE__ */ new Set();
-	const addEdge = (srcId, tgtId, label, lineStyle, colorTheme) => {
-		if (srcId === tgtId) return;
-		const key = `${srcId}->${tgtId}`;
+	const addEdge = (srcId, srcKind, tgtId, tgtKind, label, lineStyle, colorTheme) => {
+		if (srcKind === tgtKind && srcId === tgtId) return;
+		const key = `${srcKind}:${srcId}->${tgtKind}:${tgtId}`;
 		if (seenEdges.has(key)) return;
 		seenEdges.add(key);
 		edges.push({
 			id: `edge-${edges.length + 1}`,
 			sourceId: srcId,
-			sourceKind: "node",
+			sourceKind: srcKind,
 			sourceAnchor: "right",
 			targetId: tgtId,
-			targetKind: "node",
+			targetKind: tgtKind,
 			targetAnchor: "left",
 			label,
 			lineStyle,
@@ -12251,8 +13098,8 @@ function importKubernetesYaml(docs, options, warnings) {
 			}
 		}
 		for (const t of targetNames) {
-			const tgtId = resNodeId.get(keyOf(ing.namespace, "Service", t.svcName));
-			if (tgtId) addEdge(ing.nodeId, tgtId, t.pathLabel, "solid", "violet");
+			const tgt = resEndpoint.get(keyOf(ing.namespace, "Service", t.svcName));
+			if (tgt) addEdge(ing.nodeId, "node", tgt.id, tgt.kind, t.pathLabel, "solid", "violet");
 		}
 	}
 	for (const svc of services) {
@@ -12262,53 +13109,62 @@ function importKubernetesYaml(docs, options, warnings) {
 		const firstPort = isRecord(ports[0]) && ports[0].port !== void 0 ? `:${String(ports[0].port)}` : "";
 		for (const wl of workloads) {
 			if (wl.namespace !== svc.namespace) continue;
-			const { podLabels } = extractWorkloadMeta(wl);
-			if (labelsMatchSelector(selector, podLabels)) addEdge(svc.nodeId, wl.nodeId, firstPort ? `TCP ${firstPort}` : "Route", "solid", "indigo");
+			if (labelsMatchSelector(selector, wl.podLabels)) addEdge(svc.nodeId, "node", wl.endpointId, wl.endpointKind, firstPort ? `TCP ${firstPort}` : "Route", "solid", "indigo");
 		}
 	}
+	for (const hpa of hpas) {
+		const spec = isRecord(hpa.raw.spec) ? hpa.raw.spec : {};
+		const ref = isRecord(spec.scaleTargetRef) ? spec.scaleTargetRef : {};
+		const refKind = typeof ref.kind === "string" ? ref.kind : "Deployment";
+		const refName = typeof ref.name === "string" ? ref.name : "";
+		if (!refName) continue;
+		const tgt = resEndpoint.get(keyOf(hpa.namespace, refKind, refName)) ?? resEndpoint.get(keyOf(hpa.namespace, "Workload", refName));
+		if (tgt) addEdge(hpa.nodeId, "node", tgt.id, tgt.kind, "Autoscale", "dashed", "violet");
+	}
 	for (const wl of workloads) {
-		const { podSpec } = extractWorkloadMeta(wl);
+		const { podSpec } = wl;
 		if (!podSpec) continue;
 		const volumes = Array.isArray(podSpec.volumes) ? podSpec.volumes : [];
 		for (const vol of volumes) {
 			if (!isRecord(vol)) continue;
 			if (isRecord(vol.persistentVolumeClaim) && typeof vol.persistentVolumeClaim.claimName === "string") {
-				const pvcId = resNodeId.get(keyOf(wl.namespace, "PVC", vol.persistentVolumeClaim.claimName));
-				if (pvcId) addEdge(wl.nodeId, pvcId, "Mount", "dashed", "emerald");
+				const pvc = resEndpoint.get(keyOf(wl.namespace, "PVC", vol.persistentVolumeClaim.claimName));
+				if (pvc) addEdge(wl.endpointId, wl.endpointKind, pvc.id, pvc.kind, "Mount", "dashed", "emerald");
 			}
 			if (isRecord(vol.configMap) && typeof vol.configMap.name === "string") {
-				const cfgId = resNodeId.get(keyOf(wl.namespace, "ConfigMap", vol.configMap.name));
-				if (cfgId) addEdge(wl.nodeId, cfgId, "Config", "dashed", "slate");
+				const cfg = resEndpoint.get(keyOf(wl.namespace, "ConfigMap", vol.configMap.name));
+				if (cfg) addEdge(wl.endpointId, wl.endpointKind, cfg.id, cfg.kind, "Config", "dashed", "slate");
 			}
 			if (isRecord(vol.secret) && typeof vol.secret.secretName === "string") {
-				const secId = resNodeId.get(keyOf(wl.namespace, "Secret", vol.secret.secretName));
-				if (secId) addEdge(wl.nodeId, secId, "Secret", "dashed", "slate");
+				const sec = resEndpoint.get(keyOf(wl.namespace, "Secret", vol.secret.secretName));
+				if (sec) addEdge(wl.endpointId, wl.endpointKind, sec.id, sec.kind, "Secret", "dashed", "rose");
 			}
 		}
 		const containers = Array.isArray(podSpec.containers) ? podSpec.containers : [];
-		for (const c of containers) {
+		const initContainers = Array.isArray(podSpec.initContainers) ? podSpec.initContainers : [];
+		for (const c of [...initContainers, ...containers]) {
 			if (!isRecord(c)) continue;
 			if (Array.isArray(c.envFrom)) for (const ef of c.envFrom) {
 				if (!isRecord(ef)) continue;
 				if (isRecord(ef.configMapRef) && typeof ef.configMapRef.name === "string") {
-					const cfgId = resNodeId.get(keyOf(wl.namespace, "ConfigMap", ef.configMapRef.name));
-					if (cfgId) addEdge(wl.nodeId, cfgId, "Env", "dashed", "slate");
+					const cfg = resEndpoint.get(keyOf(wl.namespace, "ConfigMap", ef.configMapRef.name));
+					if (cfg) addEdge(wl.endpointId, wl.endpointKind, cfg.id, cfg.kind, "Env", "dashed", "slate");
 				}
 				if (isRecord(ef.secretRef) && typeof ef.secretRef.name === "string") {
-					const secId = resNodeId.get(keyOf(wl.namespace, "Secret", ef.secretRef.name));
-					if (secId) addEdge(wl.nodeId, secId, "Secret", "dashed", "slate");
+					const sec = resEndpoint.get(keyOf(wl.namespace, "Secret", ef.secretRef.name));
+					if (sec) addEdge(wl.endpointId, wl.endpointKind, sec.id, sec.kind, "Secret", "dashed", "rose");
 				}
 			}
 			if (Array.isArray(c.env)) for (const ev of c.env) {
 				if (!isRecord(ev) || !isRecord(ev.valueFrom)) continue;
 				const vf = ev.valueFrom;
 				if (isRecord(vf.configMapKeyRef) && typeof vf.configMapKeyRef.name === "string") {
-					const cfgId = resNodeId.get(keyOf(wl.namespace, "ConfigMap", vf.configMapKeyRef.name));
-					if (cfgId) addEdge(wl.nodeId, cfgId, "Env", "dashed", "slate");
+					const cfg = resEndpoint.get(keyOf(wl.namespace, "ConfigMap", vf.configMapKeyRef.name));
+					if (cfg) addEdge(wl.endpointId, wl.endpointKind, cfg.id, cfg.kind, "Env", "dashed", "slate");
 				}
 				if (isRecord(vf.secretKeyRef) && typeof vf.secretKeyRef.name === "string") {
-					const secId = resNodeId.get(keyOf(wl.namespace, "Secret", vf.secretKeyRef.name));
-					if (secId) addEdge(wl.nodeId, secId, "Secret", "dashed", "slate");
+					const sec = resEndpoint.get(keyOf(wl.namespace, "Secret", vf.secretKeyRef.name));
+					if (sec) addEdge(wl.endpointId, wl.endpointKind, sec.id, sec.kind, "Secret", "dashed", "rose");
 				}
 			}
 		}
@@ -12327,7 +13183,7 @@ function importKubernetesYaml(docs, options, warnings) {
 			seed: seed++
 		}));
 		const entryTargets = ingresses.length > 0 ? ingresses : publicServices;
-		for (const t of entryTargets) addEdge(clientId, t.nodeId, "HTTPS", "solid", "violet");
+		for (const t of entryTargets) addEdge(clientId, "node", t.nodeId, "node", "HTTPS", "solid", "violet");
 	}
 	return {
 		ok: true,
@@ -12693,6 +13549,9 @@ function summarizeHierarchy(doc) {
 			kind: g.kind,
 			label: g.label,
 			meta: g.meta,
+			...g.stackCount && g.stackCount > 1 ? { stackCount: g.stackCount } : {},
+			...g.layout && g.layout !== "free" ? { layout: g.layout } : {},
+			...g.collapsed ? { collapsed: true } : {},
 			parentId: g.parentId ?? null,
 			box: {
 				x: g.x,
@@ -12708,6 +13567,7 @@ function summarizeHierarchy(doc) {
 			provider: n.provider,
 			label: n.label,
 			sublabel: n.sublabel,
+			...n.stackCount && n.stackCount > 1 ? { stackCount: n.stackCount } : {},
 			parentId: n.parentId ?? null,
 			box: {
 				x: n.x,
@@ -12736,7 +13596,8 @@ function summarizeHierarchy(doc) {
 			label: e.label,
 			routing: e.routing,
 			lineStyle: e.lineStyle,
-			arrowHead: e.arrowHead
+			arrowHead: e.arrowHead,
+			animated: Boolean(e.animated)
 		}))
 	};
 }
@@ -12770,9 +13631,17 @@ function handleInspect(positional, flags) {
 	console.log(`Title: ${info.title} (v${info.version})`);
 	if (info.bounds) console.log(`Bounds: x=${info.bounds.minX}..${info.bounds.maxX}, y=${info.bounds.minY}..${info.bounds.maxY} (${info.bounds.width}x${info.bounds.height})`);
 	console.log(`Groups (${info.groups.length}):`);
-	for (const g of info.groups) console.log(`  - ${g.id} [${g.kind}] "${g.label}" (${g.box.x},${g.box.y} ${g.box.width}x${g.box.height})${g.parentId ? ` in ${g.parentId}` : ""}`);
+	for (const g of info.groups) {
+		const stackTag = g.stackCount ? ` x${g.stackCount}` : "";
+		const layoutTag = g.layout ? ` ${g.layout}` : "";
+		const collapsedTag = g.collapsed ? " collapsed" : "";
+		console.log(`  - ${g.id} [${g.kind}${stackTag}${layoutTag}${collapsedTag}] "${g.label}" (${g.box.x},${g.box.y} ${g.box.width}x${g.box.height})${g.parentId ? ` in ${g.parentId}` : ""}`);
+	}
 	console.log(`Nodes (${info.nodes.length}):`);
-	for (const n of info.nodes) console.log(`  - ${n.id} [${n.type}] "${n.label}" (${n.box.x},${n.box.y} ${n.box.width}x${n.box.height})${n.parentId ? ` in ${n.parentId}` : ""}`);
+	for (const n of info.nodes) {
+		const stackTag = n.stackCount ? ` x${n.stackCount}` : "";
+		console.log(`  - ${n.id} [${n.type}${stackTag}] "${n.label}" (${n.box.x},${n.box.y} ${n.box.width}x${n.box.height})${n.parentId ? ` in ${n.parentId}` : ""}`);
+	}
 	console.log(`Texts (${info.texts.length}):`);
 	for (const t of info.texts) console.log(`  - ${t.id} [${t.variant}] ${JSON.stringify(t.text)} (${t.box.x},${t.box.y})`);
 	console.log(`Edges (${info.edges.length}):`);
@@ -12859,7 +13728,7 @@ Usage:
 
 Commands:
   catalog [--provider all|generic|aws|gcp|azure|k8s] [--json]
-      List available container kinds, 48 component IDs, themes, icons, and default sizes.
+      List available container kinds, ${CATALOG_COMPONENTS.length} component IDs, themes, icons, and default sizes.
 
   templates [--id <template-id>] [-o <output.infrasketch.json>] [--json]
       List built-in starter templates or export one as a JSON document.

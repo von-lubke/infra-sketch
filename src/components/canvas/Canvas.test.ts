@@ -1,8 +1,23 @@
 // @vitest-environment jsdom
 import { act, render } from '@testing-library/svelte';
-import { describe, expect, it, vi } from 'vitest';
-import type { DiagramDocument } from '../../types/diagram';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { DiagramDocument, Viewport, ViewportUpdater } from '../../types/diagram';
 import Canvas from './Canvas.svelte';
+
+class MockPointerEvent extends MouseEvent {
+  pointerId: number;
+  pointerType: string;
+  constructor(type: string, params: PointerEventInit = {}) {
+    super(type, params);
+    this.pointerId = params.pointerId ?? 1;
+    this.pointerType = params.pointerType ?? 'mouse';
+  }
+}
+
+if (typeof globalThis.PointerEvent === 'undefined') {
+  (globalThis as unknown as { PointerEvent: typeof PointerEvent }).PointerEvent =
+    MockPointerEvent as unknown as typeof PointerEvent;
+}
 
 function makeDoc(withNode = true): DiagramDocument {
   return {
@@ -370,5 +385,302 @@ describe('Canvas inline editing & double-click', () => {
     const edgeInput = container.querySelector('input[type="text"]') as HTMLInputElement | null;
     expect(edgeInput).not.toBeNull();
     expect(edgeInput?.value).toBe('SQL');
+  });
+
+  it('renders stackCount replica badges for stacked nodes and containers', () => {
+    const doc = makeDoc(true);
+    doc.nodes[0].stackCount = 3;
+    doc.groups = [
+      {
+        id: 'grp-pod',
+        kind: 'k8s-pod-box',
+        label: 'Pod Box',
+        meta: 'Deployment',
+        x: 60,
+        y: 60,
+        width: 260,
+        height: 180,
+        colorTheme: 'sky',
+        seed: 2,
+        stackCount: 5,
+      },
+    ];
+    const { container } = render(Canvas, { props: makeCanvasProps(doc) });
+    const allTexts = Array.from(container.querySelectorAll('text')).map((t) => t.textContent?.trim());
+    expect(allTexts).toContain('×3');
+    expect(allTexts).toContain('×5');
+  });
+
+  it('hides child nodes when container is collapsed and triggers onToggleGroupCollapse from header button', async () => {
+    const doc = makeDoc(true);
+    doc.groups = [
+      {
+        id: 'grp-pod',
+        kind: 'k8s-pod-box',
+        label: 'Pod Box',
+        meta: 'Deployment',
+        x: 60,
+        y: 60,
+        width: 280,
+        height: 180,
+        colorTheme: 'sky',
+        seed: 2,
+        layout: 'vstack',
+      },
+    ];
+    doc.nodes[0].parentId = 'grp-pod';
+
+    const onToggleGroupCollapse = vi.fn();
+    const props = { ...makeCanvasProps(doc), onToggleGroupCollapse };
+    const { container, rerender } = render(Canvas, { props });
+
+    // Child node EC2 is visible while expanded
+    expect(
+      Array.from(container.querySelectorAll('text')).some((t) => t.textContent?.includes('EC2'))
+    ).toBe(true);
+
+    // Clicking collapse button calls handler
+    const collapseBtn = container.querySelector('[aria-label="Lipat container Pod Box"]');
+    expect(collapseBtn).not.toBeNull();
+    await act(() => {
+      collapseBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(onToggleGroupCollapse).toHaveBeenCalledWith('grp-pod');
+
+    // Rerender with collapsed = true -> child EC2 is hidden and summary label is shown
+    const collapsedDoc: DiagramDocument = {
+      ...doc,
+      groups: [{ ...doc.groups[0], collapsed: true }],
+    };
+    await rerender({ ...props, doc: collapsedDoc });
+    const texts = Array.from(container.querySelectorAll('text')).map((t) => t.textContent?.trim());
+    expect(texts.some((t) => t?.includes('EC2'))).toBe(false);
+    expect(texts).toContain('1 komponen');
+  });
+});
+
+describe('Canvas smooth & responsive trackpad / touch / wheel zoom', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function setupStatefulCanvas() {
+    let viewport: Viewport = { panX: 0, panY: 0, zoom: 1 };
+    let rerenderFn: ((props: Record<string, unknown>) => Promise<void>) | null = null;
+    const baseProps = makeCanvasProps(makeDoc(true));
+    const onViewportChange = vi.fn((updater: ViewportUpdater) => {
+      viewport = typeof updater === 'function' ? updater(viewport) : updater;
+      void rerenderFn?.({ ...baseProps, viewport, onViewportChange });
+    });
+    const rendered = render(Canvas, {
+      props: { ...baseProps, viewport, onViewportChange },
+    });
+    rerenderFn = rendered.rerender as unknown as (props: Record<string, unknown>) => Promise<void>;
+    const canvasRoot = rendered.container.firstElementChild as HTMLDivElement;
+    canvasRoot.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, right: 1000, bottom: 700, width: 1000, height: 700 }) as DOMRect;
+    return {
+      ...rendered,
+      canvasRoot,
+      onViewportChange,
+      getViewport: () => viewport,
+    };
+  }
+
+  it('batches rapid trackpad pinch wheel events into one rAF frame with responsive cursor-anchored zoom', async () => {
+    vi.useFakeTimers();
+    const { canvasRoot, onViewportChange, getViewport } = setupStatefulCanvas();
+
+    // Simulate 3 high-frequency trackpad pinch wheel events within a single animation frame
+    const e1 = new WheelEvent('wheel', {
+      ctrlKey: true,
+      deltaY: -2,
+      clientX: 400,
+      clientY: 250,
+      bubbles: true,
+      cancelable: true,
+    });
+    const e2 = new WheelEvent('wheel', {
+      ctrlKey: true,
+      deltaY: -3,
+      clientX: 400,
+      clientY: 250,
+      bubbles: true,
+      cancelable: true,
+    });
+    const e3 = new WheelEvent('wheel', {
+      ctrlKey: true,
+      deltaY: -5,
+      clientX: 400,
+      clientY: 250,
+      bubbles: true,
+      cancelable: true,
+    });
+
+    canvasRoot.dispatchEvent(e1);
+    canvasRoot.dispatchEvent(e2);
+    canvasRoot.dispatchEvent(e3);
+
+    expect(e1.defaultPrevented).toBe(true);
+    // Coalesced: not flushed until next animation frame
+    expect(onViewportChange).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+
+    expect(onViewportChange).toHaveBeenCalledTimes(1);
+    const vp = getViewport();
+    // Total deltaY = -10 => exp(0.10) ≈ 1.10517
+    expect(vp.zoom).toBeCloseTo(Math.exp(0.1), 4);
+    // World point under cursor (400, 250) stays pinned
+    expect((400 - vp.panX) / vp.zoom).toBeCloseTo(400, 3);
+    expect((250 - vp.panY) / vp.zoom).toBeCloseTo(250, 3);
+  });
+
+  it('batches two-finger trackpad pan deltas cleanly per frame', async () => {
+    vi.useFakeTimers();
+    const { canvasRoot, onViewportChange, getViewport } = setupStatefulCanvas();
+
+    canvasRoot.dispatchEvent(
+      new WheelEvent('wheel', { deltaX: 12, deltaY: 18, bubbles: true, cancelable: true })
+    );
+    canvasRoot.dispatchEvent(
+      new WheelEvent('wheel', { deltaX: 8, deltaY: 12, bubbles: true, cancelable: true })
+    );
+
+    expect(onViewportChange).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+
+    expect(onViewportChange).toHaveBeenCalledTimes(1);
+    expect(getViewport()).toEqual({ panX: -20, panY: -30, zoom: 1 });
+  });
+
+  it('smoothly eases discrete mouse-wheel Ctrl+Scroll and +/- button zooms over multiple frames', async () => {
+    vi.useFakeTimers();
+    const { container, canvasRoot, onViewportChange, getViewport, rerender } = setupStatefulCanvas();
+
+    // Discrete notched mouse wheel Ctrl+Scroll
+    canvasRoot.dispatchEvent(
+      new WheelEvent('wheel', {
+        ctrlKey: true,
+        deltaY: -100,
+        deltaX: 0,
+        clientX: 500,
+        clientY: 350,
+        bubbles: true,
+        cancelable: true,
+      })
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    const midZoom = getViewport().zoom;
+    const expectedTarget = Math.exp(0.14);
+    expect(midZoom).toBeGreaterThan(1);
+    expect(midZoom).toBeLessThan(expectedTarget);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(getViewport().zoom).toBeCloseTo(expectedTarget, 4);
+    expect(onViewportChange.mock.calls.length).toBeGreaterThan(2);
+
+    // Sync updated viewport prop just as App.svelte passes reactive editor.viewport
+    const beforeBtnZoom = getViewport().zoom;
+    await rerender({
+      ...makeCanvasProps(makeDoc(true)),
+      viewport: getViewport(),
+      onViewportChange,
+    });
+
+    // Clicking '+' button also eases smoothly around canvas center
+    const zoomInBtn = container.querySelector('button[aria-label="Perbesar kanvas"]') as HTMLButtonElement;
+    await act(() => {
+      zoomInBtn.click();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+    expect(getViewport().zoom).toBeCloseTo(beforeBtnZoom * 1.2, 4);
+  });
+
+  it('supports Safari gesturestart/gesturechange trackpad pinch and two-finger touchscreen pinch', async () => {
+    vi.useFakeTimers();
+    const { canvasRoot, getViewport } = setupStatefulCanvas();
+
+    // 1. Safari GestureEvent pinch
+    const gStart = new Event('gesturestart', { bubbles: true, cancelable: true }) as Event & {
+      scale: number;
+      clientX: number;
+      clientY: number;
+    };
+    gStart.scale = 1;
+    gStart.clientX = 300;
+    gStart.clientY = 200;
+    canvasRoot.dispatchEvent(gStart);
+    expect(gStart.defaultPrevented).toBe(true);
+
+    const gChange = new Event('gesturechange', { bubbles: true, cancelable: true }) as Event & {
+      scale: number;
+      clientX: number;
+      clientY: number;
+    };
+    gChange.scale = 1.25;
+    gChange.clientX = 300;
+    gChange.clientY = 200;
+    canvasRoot.dispatchEvent(gChange);
+    canvasRoot.dispatchEvent(new Event('gestureend', { bubbles: true, cancelable: true }));
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+    expect(getViewport().zoom).toBeCloseTo(1.25, 4);
+
+    // 2. Two-finger touch pinch on touchscreen
+    canvasRoot.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        pointerId: 11,
+        pointerType: 'touch',
+        clientX: 200,
+        clientY: 200,
+        bubbles: true,
+      })
+    );
+    canvasRoot.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        pointerId: 12,
+        pointerType: 'touch',
+        clientX: 300,
+        clientY: 200,
+        bubbles: true,
+      })
+    );
+    // Spread fingers from distance 100 -> 150 (1.5x zoom)
+    canvasRoot.dispatchEvent(
+      new PointerEvent('pointermove', {
+        pointerId: 12,
+        pointerType: 'touch',
+        clientX: 350,
+        clientY: 200,
+        bubbles: true,
+      })
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20);
+    });
+
+    expect(getViewport().zoom).toBeCloseTo(1.25 * 1.5, 4);
+
+    canvasRoot.dispatchEvent(
+      new PointerEvent('pointerup', { pointerId: 11, pointerType: 'touch', bubbles: true })
+    );
+    canvasRoot.dispatchEvent(
+      new PointerEvent('pointerup', { pointerId: 12, pointerType: 'touch', bubbles: true })
+    );
   });
 });

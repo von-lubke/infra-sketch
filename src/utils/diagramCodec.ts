@@ -1,4 +1,4 @@
-import { COLOR_THEMES, ICON_PATHS } from '../data/catalog';
+import { COLOR_THEMES, GROUP_STYLE_MAP, ICON_PATHS } from '../data/catalog';
 import type {
   AnchorSide,
   ArrowHeadMode,
@@ -8,6 +8,7 @@ import type {
   EndpointKind,
   ExportOptions,
   GroupKind,
+  GroupLayoutMode,
   InfraEdge,
   InfraGroup,
   InfraNode,
@@ -15,24 +16,40 @@ import type {
   Provider,
   Selection,
 } from '../types/diagram';
+import { sortGroupsRespectingNesting } from './diagramOps';
 import {
   computeDiagramBounds,
   computeEdgeGeometry,
   inferContainment,
   randomSeed,
-  resolveEdgeEndpoint,
 } from './geometry';
+import { getVisibleDiagramState, VALID_GROUP_LAYOUTS } from './groupLayout';
 import {
   generateEdgeSketchPaths,
   generateGroupSketchPaths,
   generateNodeSketchPaths,
   generateNoteSketchPaths,
+  getGroupHeaderLayout,
+  getStackBadgeLayout,
+  GROUP_HEADER_LAYOUT,
+  normalizeStackCount,
 } from './roughSvg';
+
+export { VALID_GROUP_LAYOUTS };
 
 export const VALID_THEMES = new Set<ColorTheme>(['slate', 'indigo', 'emerald', 'amber', 'rose', 'sky', 'violet']);
 export const VALID_PROVIDERS = new Set<Provider>(['generic', 'aws', 'gcp', 'azure', 'k8s']);
 export const VALID_ANCHORS = new Set<AnchorSide>(['top', 'right', 'bottom', 'left']);
-export const VALID_GROUP_KINDS = new Set<GroupKind>(['vpc', 'subnet-public', 'subnet-private', 'cluster']);
+export const VALID_GROUP_KINDS = new Set<GroupKind>([
+  'vpc',
+  'subnet-public',
+  'subnet-private',
+  'az',
+  'cluster',
+  'k8s-namespace',
+  'k8s-node',
+  'k8s-pod-box',
+]);
 export const VALID_ROUTINGS = new Set<EdgeRouting>(['curved', 'straight', 'orthogonal']);
 export const VALID_ARROWS = new Set<ArrowHeadMode>(['end', 'both', 'none']);
 
@@ -163,6 +180,12 @@ export function parseAndValidateDiagramJson(
     const rawId = typeof g.id === 'string' && g.id.trim() ? g.id.trim() : '';
     const id = makeUniqueId(g.id, 'grp-imp', idx, usedGroupIds);
     if (rawId && !groupIdRemap.has(rawId)) groupIdRemap.set(rawId, id);
+    const stackCount = normalizeStackCount(typeof g.stackCount === 'number' ? g.stackCount : undefined);
+    const layout =
+      VALID_GROUP_LAYOUTS.has(g.layout as GroupLayoutMode) && g.layout !== 'free'
+        ? (g.layout as GroupLayoutMode)
+        : undefined;
+    const collapsed = g.collapsed === true ? true : undefined;
 
     return {
       id,
@@ -175,6 +198,9 @@ export function parseAndValidateDiagramJson(
       height: typeof g.height === 'number' && Number.isFinite(g.height) && g.height >= 120 ? g.height : 240,
       colorTheme: VALID_THEMES.has(g.colorTheme as ColorTheme) ? (g.colorTheme as ColorTheme) : 'indigo',
       seed: typeof g.seed === 'number' && Number.isFinite(g.seed) ? g.seed : randomSeed(),
+      ...(stackCount > 1 ? { stackCount } : {}),
+      ...(layout ? { layout } : {}),
+      ...(collapsed ? { collapsed } : {}),
       parentId: typeof g.parentId === 'string' ? g.parentId : undefined,
       locked: Boolean(g.locked),
     };
@@ -188,6 +214,7 @@ export function parseAndValidateDiagramJson(
       g.parentId = mapped !== g.id && validGroupIds.has(mapped) ? mapped : undefined;
     }
   }
+  const sortedGroups = sortGroupsRespectingNesting(groups);
 
   const usedNodeIds = new Set<string>();
   const nodeIdRemap = new Map<string, string>();
@@ -200,6 +227,7 @@ export function parseAndValidateDiagramJson(
       if (rawId && !nodeIdRemap.has(rawId)) nodeIdRemap.set(rawId, id);
 
       const rawParent = typeof n.parentId === 'string' ? groupIdRemap.get(n.parentId) ?? n.parentId : undefined;
+      const stackCount = normalizeStackCount(typeof n.stackCount === 'number' ? n.stackCount : undefined);
       return {
         id,
         type: typeof n.type === 'string' ? n.type : 'server',
@@ -213,6 +241,7 @@ export function parseAndValidateDiagramJson(
         height: typeof n.height === 'number' && Number.isFinite(n.height) && n.height >= 60 ? n.height : 76,
         colorTheme: VALID_THEMES.has(n.colorTheme as ColorTheme) ? (n.colorTheme as ColorTheme) : 'slate',
         seed: typeof n.seed === 'number' && Number.isFinite(n.seed) ? n.seed : randomSeed(),
+        ...(stackCount > 1 ? { stackCount } : {}),
         parentId: rawParent && validGroupIds.has(rawParent) ? rawParent : undefined,
         locked: Boolean(n.locked),
       };
@@ -284,6 +313,7 @@ export function parseAndValidateDiagramJson(
         arrowHead,
         colorTheme: VALID_THEMES.has(e.colorTheme as ColorTheme) ? (e.colorTheme as ColorTheme) : 'slate',
         seed: typeof e.seed === 'number' && Number.isFinite(e.seed) ? e.seed : randomSeed(),
+        ...(e.animated === true ? { animated: true } : {}),
       };
       return edge;
     })
@@ -293,16 +323,17 @@ export function parseAndValidateDiagramJson(
     version: 2,
     title: typeof obj.title === 'string' && obj.title.trim() ? obj.title.trim() : 'Imported Architecture',
     updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt : new Date().toISOString(),
-    groups,
+    groups: sortedGroups,
     nodes,
     texts,
     edges,
   };
 
   const incomingVersion = typeof obj.version === 'number' ? obj.version : 1;
-  const hasAnyParent = groups.some((g) => g.parentId) || nodes.some((n) => n.parentId);
-  if (incomingVersion < 2 && !hasAnyParent && groups.length > 0) {
+  const hasAnyParent = sortedGroups.some((g) => g.parentId) || nodes.some((n) => n.parentId);
+  if (incomingVersion < 2 && !hasAnyParent && sortedGroups.length > 0) {
     doc = inferContainment(doc);
+    doc = { ...doc, groups: sortGroupsRespectingNesting(doc.groups) };
   }
 
   return { ok: true, doc };
@@ -362,6 +393,9 @@ export function buildDiagramSvgString(
         height: g.height,
         colorTheme: g.colorTheme,
         seed: g.seed,
+        ...(g.stackCount && g.stackCount > 1 ? { stackCount: g.stackCount } : {}),
+        ...(g.layout && g.layout !== 'free' ? { layout: g.layout } : {}),
+        ...(g.collapsed ? { collapsed: true } : {}),
         parentId: g.parentId,
         locked: Boolean(g.locked),
       })),
@@ -378,6 +412,7 @@ export function buildDiagramSvgString(
         height: n.height,
         colorTheme: n.colorTheme,
         seed: n.seed,
+        ...(n.stackCount && n.stackCount > 1 ? { stackCount: n.stackCount } : {}),
         parentId: n.parentId,
         locked: Boolean(n.locked),
       })),
@@ -408,6 +443,7 @@ export function buildDiagramSvgString(
         arrowHead: e.arrowHead,
         colorTheme: e.colorTheme,
         seed: e.seed,
+        ...(e.animated ? { animated: true } : {}),
       })),
     };
     const encoded = encodeUtf8Base64(JSON.stringify(canonicalDoc));
@@ -426,39 +462,82 @@ export function buildDiagramSvgString(
 
   parts.push(`<g transform="translate(${offsetX}, ${offsetY})">`);
 
+  const visible = getVisibleDiagramState(filteredDoc, doc);
+
   // Layer 1: Groups
-  for (const group of filteredDoc.groups) {
+  for (const group of visible.visibleGroups) {
+    const box = visible.effectiveGroupBoxes.get(group.id) ?? group;
     const theme = COLOR_THEMES[group.colorTheme] ?? COLOR_THEMES.indigo;
-    const isDashed = group.kind !== 'cluster';
+    const styleMeta = GROUP_STYLE_MAP[group.kind] ?? GROUP_STYLE_MAP.vpc;
     const paths = generateGroupSketchPaths(
-      group.width,
-      group.height,
+      box.width,
+      box.height,
       theme.groupFill,
       theme.groupStroke,
       group.seed,
-      isDashed
+      styleMeta.dashed,
+      group.stackCount,
+      styleMeta.strokeDash
     );
-    parts.push(`<g transform="translate(${group.x}, ${group.y})">`);
+    const header = getGroupHeaderLayout(box.width, group.label, group.meta, group.stackCount);
+    const headerIconPaths = ICON_PATHS[styleMeta.iconKey] ?? ICON_PATHS.server;
+    const headerClipId = `svg-grp-clip-${escapeXml(group.id)}`;
+    const badge = getStackBadgeLayout(box.width, group.stackCount);
+
+    parts.push(`<g transform="translate(${box.x}, ${box.y})">`);
     for (const p of paths) {
       const dashAttr = p.strokeLineDash ? ` stroke-dasharray="${p.strokeLineDash.join(' ')}"` : '';
       parts.push(
         `<path d="${p.d}" fill="${p.fill}" stroke="${p.stroke}" stroke-width="${p.strokeWidth}" stroke-linecap="round" stroke-linejoin="round"${dashAttr}/>`
       );
     }
+
+    parts.push(
+      `<rect x="${header.x}" y="${header.y}" width="${header.width}" height="${header.height}" rx="7" fill="#ffffff" fill-opacity="0.92" stroke="${theme.groupStroke}" stroke-opacity="0.35" stroke-width="1"/>`
+    );
+    parts.push(
+      `<g transform="translate(${header.x + GROUP_HEADER_LAYOUT.paddingX}, ${header.y + (header.height - header.iconSize) / 2}) scale(${header.iconSize / 24})" fill="none" stroke="${theme.stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">`
+    );
+    for (const d of headerIconPaths) {
+      parts.push(`<path d="${d}"/>`);
+    }
+    parts.push('</g>');
+
     const metaPart = group.meta
-      ? `<tspan dx="8" fill="#64748b" font-size="11" font-weight="400" font-family="'JetBrains Mono', monospace">· ${escapeXml(group.meta)}</tspan>`
+      ? `<tspan dx="6" fill="#64748b" font-size="10.5" font-weight="400" font-family="'JetBrains Mono', monospace">· ${escapeXml(group.meta)}</tspan>`
       : '';
     parts.push(
-      `<text x="12" y="-8" fill="${theme.stroke}" font-size="14" font-weight="600" font-family="'Architects Daughter', cursive, sans-serif">${escapeXml(group.label)}${metaPart}</text>`
+      `<clipPath id="${headerClipId}"><rect x="${header.textX}" y="${header.y}" width="${header.clipWidth}" height="${header.height}"/></clipPath>`
     );
+    parts.push(`<g clip-path="url(#${headerClipId})">`);
+    parts.push(
+      `<text x="${header.textX}" y="${header.y + header.height / 2 + 0.5}" dominant-baseline="middle" fill="${theme.stroke}" font-size="13" font-weight="600" font-family="'Architects Daughter', cursive, sans-serif">${escapeXml(group.label)}${metaPart}</text>`
+    );
+    parts.push('</g>');
+
+    if (group.collapsed) {
+      const summaryLabel = visible.groupSummaries.get(group.id)?.label ?? 'Container kosong';
+      parts.push(
+        `<text x="14" y="${Math.min(box.height - 14, 48)}" dominant-baseline="middle" fill="#64748b" font-size="10.5" font-family="'JetBrains Mono', monospace">${escapeXml(summaryLabel)}</text>`
+      );
+    }
+
+    if (badge) {
+      parts.push(`<g transform="translate(${badge.x}, ${badge.y})">`);
+      parts.push(
+        `<rect x="0" y="0" width="${badge.width}" height="${badge.height}" rx="10" fill="${theme.stroke}" stroke="#ffffff" stroke-width="1.5"/>`
+      );
+      parts.push(
+        `<text x="${badge.width / 2}" y="${badge.height / 2 + 0.5}" text-anchor="middle" dominant-baseline="middle" fill="#ffffff" font-size="11" font-weight="700" font-family="'JetBrains Mono', monospace">${escapeXml(badge.label)}</text>`
+      );
+      parts.push('</g>');
+    }
     parts.push('</g>');
   }
 
   // Layer 2: Edges
-  for (const edge of filteredDoc.edges) {
-    const src = resolveEdgeEndpoint(doc, edge.sourceId, edge.sourceKind);
-    const tgt = resolveEdgeEndpoint(doc, edge.targetId, edge.targetKind);
-    if (!src || !tgt) continue;
+  for (const item of visible.visibleEdges) {
+    const { edge, sourceBox: src, targetBox: tgt } = item;
     const geom = computeEdgeGeometry(edge, src, tgt);
     const theme = COLOR_THEMES[edge.colorTheme] ?? COLOR_THEMES.slate;
     const paths = generateEdgeSketchPaths(
@@ -485,19 +564,33 @@ export function buildDiagramSvgString(
           `</g>`
       );
     }
+    if (edge.animated) {
+      parts.push(
+        `<path d="${geom.svgPath}" fill="none" stroke="${theme.stroke}" stroke-width="3.4" stroke-linecap="round" stroke-dasharray="0.1 15" opacity="0.9">` +
+          `<animate attributeName="stroke-dashoffset" from="0" to="-15.1" dur="0.9s" repeatCount="indefinite"/></path>`
+      );
+    }
     parts.push('</g>');
   }
 
   // Layer 3: Nodes
-  for (const node of filteredDoc.nodes) {
+  for (const node of visible.visibleNodes) {
     const theme = COLOR_THEMES[node.colorTheme] ?? COLOR_THEMES.slate;
-    const paths = generateNodeSketchPaths(node.width, node.height, theme.fill, theme.stroke, node.seed);
+    const paths = generateNodeSketchPaths(
+      node.width,
+      node.height,
+      theme.fill,
+      theme.stroke,
+      node.seed,
+      node.stackCount
+    );
     const iconPaths = ICON_PATHS[node.iconKey] ?? ICON_PATHS.server;
     const iconBoxSize = 36;
     const iconBoxX = 12;
     const iconBoxY = (node.height - iconBoxSize) / 2;
     const textX = iconBoxX + iconBoxSize + 10;
     const clipId = `svg-clip-${escapeXml(node.id)}`;
+    const badge = getStackBadgeLayout(node.width, node.stackCount);
 
     parts.push(`<g transform="translate(${node.x}, ${node.y})">`);
     for (const p of paths) {
@@ -523,11 +616,22 @@ export function buildDiagramSvgString(
         `<text x="${textX}" y="${node.height / 2 + 13}" dominant-baseline="middle" fill="#64748b" font-size="10.5" font-family="'JetBrains Mono', monospace">${escapeXml(node.sublabel)}</text>`
       );
     }
-    parts.push('</g></g>');
+    parts.push('</g>');
+    if (badge) {
+      parts.push(`<g transform="translate(${badge.x}, ${badge.y})">`);
+      parts.push(
+        `<rect x="0" y="0" width="${badge.width}" height="${badge.height}" rx="10" fill="${theme.stroke}" stroke="#ffffff" stroke-width="1.5"/>`
+      );
+      parts.push(
+        `<text x="${badge.width / 2}" y="${badge.height / 2 + 0.5}" text-anchor="middle" dominant-baseline="middle" fill="#ffffff" font-size="11" font-weight="700" font-family="'JetBrains Mono', monospace">${escapeXml(badge.label)}</text>`
+      );
+      parts.push('</g>');
+    }
+    parts.push('</g>');
   }
 
   // Layer 4: Texts / Sticky Notes
-  for (const item of filteredDoc.texts) {
+  for (const item of visible.visibleTexts) {
     const theme = COLOR_THEMES[item.colorTheme] ?? COLOR_THEMES.amber;
     parts.push(`<g transform="translate(${item.x}, ${item.y})">`);
     if (item.variant === 'note') {

@@ -16,7 +16,7 @@
         { keys: 'V / H / C / T', desc: 'Mode Pilih, Geser (Pan), Konektor, atau Teks/Note' },
         { keys: 'G', desc: 'Tambah Container VPC baru' },
         { keys: 'Spasi + Drag', desc: 'Geser kanvas sementara' },
-        { keys: 'Scroll / Trackpad', desc: 'Geser kanvas (Ctrl/⌘ + Scroll untuk Zoom)' },
+        { keys: 'Scroll / Trackpad', desc: 'Geser kanvas (Pinch atau Ctrl/⌘ + Scroll untuk Zoom)' },
         { keys: 'Ctrl + = / - / 0', desc: 'Perbesar, perkecil, atau reset zoom 100%' },
       ],
     },

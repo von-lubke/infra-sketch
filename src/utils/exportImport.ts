@@ -1,5 +1,5 @@
 import rough from 'roughjs';
-import { COLOR_THEMES, ICON_PATHS } from '../data/catalog';
+import { COLOR_THEMES, GROUP_STYLE_MAP, ICON_PATHS } from '../data/catalog';
 import type { DiagramDocument, ExportOptions, Selection } from '../types/diagram';
 import {
   buildDiagramSvgString,
@@ -13,11 +13,17 @@ import {
   computeDiagramBounds,
   computeEdgeGeometry,
   getArrowheadPoints,
-  resolveEdgeEndpoint,
 } from './geometry';
+import { getVisibleDiagramState } from './groupLayout';
 import { importIacYaml } from './iacImport';
 import { embedJsonInPng, extractJsonFromPng } from './pngMetadata';
-import { buildRoundedRectPath } from './roughSvg';
+import {
+  buildGroupStackRimPath,
+  buildRoundedRectPath,
+  getStackBadgeLayout,
+  getStackLayerOffsets,
+  GROUP_HEADER_LAYOUT,
+} from './roughSvg';
 
 export {
   buildDiagramSvgString,
@@ -63,6 +69,32 @@ function drawTruncatedText(
   ctx.fillText(display, x, y);
 }
 
+function drawCanvasStackBadge(
+  ctx: CanvasRenderingContext2D,
+  boxX: number,
+  boxY: number,
+  boxWidth: number,
+  strokeColor: string,
+  stackCount?: number
+): void {
+  const badge = getStackBadgeLayout(boxWidth, stackCount);
+  if (!badge) return;
+  ctx.save();
+  ctx.fillStyle = strokeColor;
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(boxX + badge.x, boxY + badge.y, badge.width, badge.height, 10);
+  ctx.fill();
+  ctx.stroke();
+  ctx.font = '700 11px "JetBrains Mono", monospace';
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(badge.label, boxX + badge.x + badge.width / 2, boxY + badge.y + badge.height / 2 + 0.5);
+  ctx.restore();
+}
+
 /**
  * Renders the sketch diagram onto an HTML5 Canvas 2D context for crisp Retina-ready PNG export
  * and clipboard copy.
@@ -104,13 +136,41 @@ export async function renderDiagramToCanvas(
   ctx.translate(-bounds.minX + padding, -bounds.minY + padding);
 
   const rc = rough.canvas(canvas);
+  const visible = getVisibleDiagramState(filteredDoc, doc);
 
-  // Layer 1: VPC / Subnet / Cluster Groups
-  for (const group of filteredDoc.groups) {
+  // Layer 1: VPC / Subnet / Cluster / K8s Groups
+  for (const group of visible.visibleGroups) {
+    const box = visible.effectiveGroupBoxes.get(group.id) ?? group;
     const theme = COLOR_THEMES[group.colorTheme] ?? COLOR_THEMES.indigo;
-    const isDashed = group.kind !== 'cluster';
-    const rectPath = buildRoundedRectPath(group.x, group.y, group.width, group.height, 14);
+    const styleMeta = GROUP_STYLE_MAP[group.kind] ?? GROUP_STYLE_MAP.vpc;
+    const dash = styleMeta.dashed ? (styleMeta.strokeDash ?? [8, 6]) : undefined;
+    const offsets = getStackLayerOffsets(group.stackCount);
 
+    offsets.forEach((offset, idx) => {
+      const nextCloser = offsets[idx + 1] ?? { dx: 0, dy: 0 };
+      const rimPath = buildGroupStackRimPath(
+        box.width,
+        box.height,
+        offset.dx,
+        offset.dy,
+        nextCloser.dx,
+        nextCloser.dy,
+        14
+      );
+      ctx.save();
+      ctx.translate(box.x, box.y);
+      rc.path(rimPath, {
+        seed: group.seed + (idx + 1) * 131,
+        roughness: 1.05,
+        bowing: 0.8,
+        stroke: theme.groupStroke,
+        strokeWidth: 1.45,
+        strokeLineDash: dash,
+      });
+      ctx.restore();
+    });
+
+    const rectPath = buildRoundedRectPath(box.x, box.y, box.width, box.height, 14);
     rc.path(rectPath, {
       seed: group.seed,
       roughness: 1.15,
@@ -119,29 +179,92 @@ export async function renderDiagramToCanvas(
       strokeWidth: 1.65,
       fill: theme.groupFill,
       fillStyle: 'solid',
-      strokeLineDash: isDashed ? [8, 6] : undefined,
+      strokeLineDash: dash,
     });
 
-    ctx.font = '600 14px "Architects Daughter", cursive, sans-serif';
-    ctx.fillStyle = theme.stroke;
-    ctx.textBaseline = 'bottom';
+    const badge = getStackBadgeLayout(box.width, group.stackCount);
+    const hx = box.x + GROUP_HEADER_LAYOUT.x;
+    const hy = box.y + GROUP_HEADER_LAYOUT.y;
+    const hHeight = GROUP_HEADER_LAYOUT.height;
+    const rightReserve = badge ? badge.width + 18 : 14;
+    const maxPillW = Math.max(80, box.width - GROUP_HEADER_LAYOUT.x - rightReserve);
+
+    ctx.font = '600 13px "Architects Daughter", cursive, sans-serif';
+    const labelW = ctx.measureText(group.label).width;
+    let metaW = 0;
+    if (group.meta) {
+      ctx.font = '400 10.5px "JetBrains Mono", monospace';
+      metaW = 6 + ctx.measureText(`· ${group.meta}`).width;
+    }
+
+    const textStartOffset =
+      GROUP_HEADER_LAYOUT.paddingX + GROUP_HEADER_LAYOUT.iconSize + GROUP_HEADER_LAYOUT.iconGap;
+    const pillW = Math.min(maxPillW, Math.max(76, textStartOffset + labelW + metaW + 10));
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+    ctx.strokeStyle = theme.groupStroke;
+    ctx.globalAlpha = 1;
+    ctx.beginPath();
+    ctx.roundRect(hx, hy, pillW, hHeight, 7);
+    ctx.fill();
+    ctx.save();
+    ctx.globalAlpha = 0.35;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.restore();
+
+    const iconX = hx + GROUP_HEADER_LAYOUT.paddingX;
+    const iconY = hy + (hHeight - GROUP_HEADER_LAYOUT.iconSize) / 2;
+    const iconPaths = ICON_PATHS[styleMeta.iconKey] ?? ICON_PATHS.server;
+    ctx.save();
+    ctx.translate(iconX, iconY);
+    ctx.scale(GROUP_HEADER_LAYOUT.iconSize / 24, GROUP_HEADER_LAYOUT.iconSize / 24);
+    ctx.strokeStyle = theme.stroke;
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const d of iconPaths) {
+      ctx.stroke(new Path2D(d));
+    }
+    ctx.restore();
+
+    const textX = hx + textStartOffset;
+    const maxTextW = Math.max(24, hx + pillW - textX - 6);
+    ctx.beginPath();
+    ctx.rect(textX, hy, maxTextW, hHeight);
+    ctx.clip();
+
+    ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
-    ctx.fillText(group.label, group.x + 12, group.y - 6);
+    ctx.font = '600 13px "Architects Daughter", cursive, sans-serif';
+    ctx.fillStyle = theme.stroke;
+    ctx.fillText(group.label, textX, hy + hHeight / 2 + 0.5);
 
     if (group.meta) {
-      const labelWidth = ctx.measureText(group.label).width;
-      ctx.font = '400 11px "JetBrains Mono", monospace';
+      ctx.font = '400 10.5px "JetBrains Mono", monospace';
       ctx.fillStyle = '#64748b';
-      ctx.fillText(`· ${group.meta}`, group.x + 18 + labelWidth, group.y - 7);
+      ctx.fillText(`· ${group.meta}`, textX + labelW + 6, hy + hHeight / 2 + 0.5);
     }
+    ctx.restore();
+
+    if (group.collapsed) {
+      const summaryLabel = visible.groupSummaries.get(group.id)?.label ?? 'Container kosong';
+      ctx.save();
+      ctx.font = '400 10.5px "JetBrains Mono", monospace';
+      ctx.fillStyle = '#64748b';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      drawTruncatedText(ctx, summaryLabel, box.x + 14, box.y + Math.min(box.height - 14, 48), box.width - 28);
+      ctx.restore();
+    }
+
+    drawCanvasStackBadge(ctx, box.x, box.y, box.width, theme.stroke, group.stackCount);
   }
 
   // Layer 2: Labeled Connector Edges
-  for (const edge of filteredDoc.edges) {
-    const src = resolveEdgeEndpoint(doc, edge.sourceId, edge.sourceKind);
-    const tgt = resolveEdgeEndpoint(doc, edge.targetId, edge.targetKind);
-    if (!src || !tgt) continue;
-
+  for (const item of visible.visibleEdges) {
+    const { edge, sourceBox: src, targetBox: tgt } = item;
     const geom = computeEdgeGeometry(edge, src, tgt);
     const theme = COLOR_THEMES[edge.colorTheme] ?? COLOR_THEMES.slate;
     const dash = edge.lineStyle === 'dashed' ? [7, 5] : undefined;
@@ -200,8 +323,29 @@ export async function renderDiagramToCanvas(
   }
 
   // Layer 3: Cloud Service Nodes
-  for (const node of filteredDoc.nodes) {
+  for (const node of visible.visibleNodes) {
     const theme = COLOR_THEMES[node.colorTheme] ?? COLOR_THEMES.slate;
+    const offsets = getStackLayerOffsets(node.stackCount);
+
+    offsets.forEach((offset, idx) => {
+      const backPath = buildRoundedRectPath(
+        node.x + offset.dx,
+        node.y + offset.dy,
+        node.width,
+        node.height,
+        12
+      );
+      rc.path(backPath, {
+        seed: node.seed + (idx + 1) * 101,
+        roughness: 1.0,
+        bowing: 0.85,
+        stroke: theme.stroke,
+        strokeWidth: 1.5,
+        fill: theme.fill,
+        fillStyle: 'solid',
+      });
+    });
+
     const rectPath = buildRoundedRectPath(node.x, node.y, node.width, node.height, 12);
 
     rc.path(rectPath, {
@@ -251,10 +395,12 @@ export async function renderDiagramToCanvas(
       ctx.fillStyle = '#64748b';
       drawTruncatedText(ctx, node.sublabel, textX, node.y + node.height / 2 + 12, maxTextW);
     }
+
+    drawCanvasStackBadge(ctx, node.x, node.y, node.width, theme.stroke, node.stackCount);
   }
 
   // Layer 4: Sticky Notes & Free Text Annotations
-  for (const item of filteredDoc.texts) {
+  for (const item of visible.visibleTexts) {
     const theme = COLOR_THEMES[item.colorTheme] ?? COLOR_THEMES.amber;
     if (item.variant === 'note') {
       const rectPath = buildRoundedRectPath(item.x, item.y, item.width, item.height, 8);
