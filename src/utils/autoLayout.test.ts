@@ -97,4 +97,40 @@ describe('autoLayout', () => {
     expect(val.errors).toEqual([]);
     expect(val.warnings).toEqual([]);
   });
+
+  it('ranks gcp-cloudsql and gcp-gcs as terminal data nodes and reserves stackCount spacing in explicit layouts', () => {
+    const spec = {
+      title: 'GCP Terminal & Stacked HStack',
+      groups: [
+        { id: 'grp-pool', kind: 'k8s-pod-box', label: 'Pod Pool', layout: 'hstack' },
+      ],
+      nodes: [
+        { id: 'n-api', type: 'gcp-cloudrun', label: 'API Service', stackCount: 3, parentId: 'grp-pool' },
+        { id: 'n-sidecar', type: 'k8s-container', label: 'Sidecar', parentId: 'grp-pool' },
+        { id: 'n-db', type: 'gcp-cloudsql', label: 'Cloud SQL' },
+        { id: 'n-gcs', type: 'gcp-gcs', label: 'Cloud Storage' },
+      ],
+      edges: [
+        { id: 'e1', sourceId: 'n-api', targetId: 'n-db', label: 'SQL' },
+      ],
+    };
+
+    const res = hydrateAndLayoutSemanticSpec(spec, { direction: 'LR' });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    const api = res.doc.nodes.find((n) => n.id === 'n-api')!;
+    const sidecar = res.doc.nodes.find((n) => n.id === 'n-sidecar')!;
+    const db = res.doc.nodes.find((n) => n.id === 'n-db')!;
+    const gcs = res.doc.nodes.find((n) => n.id === 'n-gcs')!;
+
+    // Isolated gcp-gcs should align with maxRank terminal column alongside gcp-cloudsql
+    expect(gcs.x).toBe(db.x);
+    // Stacked n-api reserves +10px extra right clearance plus >= 24px gap
+    expect(sidecar.x).toBeGreaterThanOrEqual(api.x + api.width + 34);
+
+    const val = validateDiagramJson(JSON.stringify(res.doc));
+    expect(val.ok).toBe(true);
+    expect(val.warnings).toEqual([]);
+  });
 });

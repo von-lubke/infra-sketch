@@ -83,6 +83,7 @@ describe('diagramValidation', () => {
 
     const fixed = validateDiagramJson(JSON.stringify(messyDoc), { autoFixContainment: true });
     expect(fixed.normalizedDoc?.nodes.find((n) => n.id === 'n1')?.parentId).toBe('g1');
+    expect(fixed.warnings.some((w) => w.code === 'MISSING_PARENT_ID' && w.elementId === 'n1')).toBe(false);
   });
 
   it('validates new K8s group kinds and stackCount ranges (1..99)', () => {
@@ -223,5 +224,48 @@ describe('diagramValidation', () => {
     };
     const res = validateDiagramJson(JSON.stringify(doc));
     expect(res.errors.some((e) => e.code === 'INVALID_EDGE_ANIMATED')).toBe(true);
+  });
+
+  it('rejects non-boolean locked fields and warns when a child overlaps parent header pill', () => {
+    const doc = {
+      version: 2,
+      title: 'Header Overlap & Bad Locked',
+      groups: [
+        {
+          id: 'g1',
+          kind: 'vpc',
+          label: 'Production VPC',
+          meta: '10.0.0.0/16',
+          x: 40,
+          y: 40,
+          width: 400,
+          height: 240,
+          colorTheme: 'indigo',
+          locked: 'yes',
+        },
+      ],
+      nodes: [
+        {
+          id: 'n1',
+          type: 'server',
+          provider: 'generic',
+          label: 'API',
+          sublabel: '',
+          iconKey: 'server',
+          x: 60,
+          y: 56, // overlaps parent interior header pill (y=48..72)
+          width: 184,
+          height: 76,
+          colorTheme: 'sky',
+          parentId: 'g1',
+        },
+      ],
+      texts: [],
+      edges: [],
+    };
+    const res = validateDiagramJson(JSON.stringify(doc));
+    expect(res.ok).toBe(false);
+    expect(res.errors.some((e) => e.code === 'INVALID_LOCKED')).toBe(true);
+    expect(res.warnings.some((w) => w.code === 'CHILD_OVERLAPS_GROUP_HEADER' && w.elementId === 'n1')).toBe(true);
   });
 });

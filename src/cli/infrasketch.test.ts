@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { CATALOG_COMPONENTS, CATALOG_GROUPS } from '../data/catalog';
 import { ARCHITECTURE_TEMPLATES } from '../data/templates';
 import { buildDiagramSvgString } from '../utils/exportImport';
+import { embedJsonInPng } from '../utils/pngMetadata';
 
 const CLI_PATH = resolve(process.cwd(), 'skills/infra-sketch/scripts/infrasketch.mjs');
 const tempDirs: string[] = [];
@@ -159,5 +160,119 @@ describe('infrasketch CLI bundle', () => {
     const inspectSvgRes = JSON.parse(inspectSvgOut) as { ok: boolean; nodes: unknown[] };
     expect(inspectSvgRes.ok).toBe(true);
     expect(inspectSvgRes.nodes).toHaveLength(3); // client + api + db
+  });
+
+  it('supports PNG metadata input, --mode stacks layout, catalog metadata text, and --fix --strict', () => {
+    const dir = makeTempDir();
+    // Minimal valid 1x1 PNG binary
+    const tinyPng = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64'
+    );
+    const doc = ARCHITECTURE_TEMPLATES[1].build(); // microservices-k8s (has animated edges + stackCount + hstack)
+    const patchedPng = embedJsonInPng(new Uint8Array(tinyPng), JSON.stringify(doc));
+    const pngPath = join(dir, 'diagram.png');
+    writeFileSync(pngPath, patchedPng);
+
+    // 1. Inspect PNG directly and validate PNG without overwriting
+    const inspectPngOut = execFileSync('node', [CLI_PATH, 'inspect', pngPath], { encoding: 'utf8' });
+    expect(inspectPngOut).toContain('animated');
+    expect(inspectPngOut).toContain('hstack');
+    expect(inspectPngOut).toContain('x4');
+
+    const extractedJsonPath = join(dir, 'from-png.infrasketch.json');
+    const fixPngOut = execFileSync(
+      'node',
+      [CLI_PATH, 'validate', pngPath, '--fix', '--strict', '-o', extractedJsonPath],
+      { encoding: 'utf8' }
+    );
+    expect((JSON.parse(fixPngOut) as { ok: boolean }).ok).toBe(true);
+    // Refuses --fix on PNG without -o
+    expect(() => execFileSync('node', [CLI_PATH, 'validate', pngPath, '--fix'], { stdio: 'pipe' })).toThrow();
+
+    // 2. --mode stacks re-packs only auto-layout groups and preserves manual positions outside them
+    const manualNodeBefore = doc.nodes.find((n) => n.id === 'ms-client')!;
+    const manualX = manualNodeBefore.x;
+    const manualY = manualNodeBefore.y;
+    const podChildren = doc.nodes.filter((n) => n.parentId === 'grp-order-pod');
+    podChildren[1].x = podChildren[0].x; // intentionally overlap inside hstack pod box
+    const stacksIn = join(dir, 'stacks-in.json');
+    const stacksOut = join(dir, 'stacks-out.json');
+    writeFileSync(stacksIn, JSON.stringify(doc), 'utf8');
+
+    const stackResRaw = execFileSync(
+      'node',
+      [CLI_PATH, 'layout', stacksIn, '--mode', 'stacks', '-o', stacksOut],
+      { encoding: 'utf8' }
+    );
+    const stackRes = JSON.parse(stackResRaw) as { ok: boolean; mode: string; warnings: unknown[] };
+    expect(stackRes.ok).toBe(true);
+    expect(stackRes.mode).toBe('stacks');
+    const laidStacks = JSON.parse(readFileSync(stacksOut, 'utf8')) as typeof doc;
+    const manualAfter = laidStacks.nodes.find((n) => n.id === 'ms-client')!;
+    expect(manualAfter.x).toBe(manualX);
+    expect(manualAfter.y).toBe(manualY);
+    const [c1, c2] = laidStacks.nodes.filter((n) => n.parentId === 'grp-order-pod');
+    expect(c2.x).toBeGreaterThanOrEqual(c1.x + c1.width + 20);
+
+    // 3. --fix --strict clears stale MISSING_PARENT_ID warnings
+    const missingParentPath = join(dir, 'missing-parent.json');
+    writeFileSync(
+      missingParentPath,
+      JSON.stringify({
+        version: 2,
+        title: 'Auto Fix Containment',
+        groups: [
+          {
+            id: 'g1',
+            kind: 'vpc',
+            label: 'VPC',
+            meta: '',
+            x: 40,
+            y: 40,
+            width: 360,
+            height: 220,
+            colorTheme: 'indigo',
+            seed: 1,
+          },
+        ],
+        nodes: [
+          {
+            id: 'n1',
+            type: 'server',
+            provider: 'generic',
+            label: 'API',
+            sublabel: '',
+            iconKey: 'server',
+            x: 80,
+            y: 100,
+            width: 184,
+            height: 76,
+            colorTheme: 'sky',
+            seed: 2,
+          },
+        ],
+        texts: [],
+        edges: [],
+      }),
+      'utf8'
+    );
+    const fixStrictOut = execFileSync(
+      'node',
+      [CLI_PATH, 'validate', missingParentPath, '--fix', '--strict'],
+      { encoding: 'utf8' }
+    );
+    const fixStrictRes = JSON.parse(fixStrictOut) as { ok: boolean; fixed: boolean; warnings: unknown[] };
+    expect(fixStrictRes.ok).toBe(true);
+    expect(fixStrictRes.fixed).toBe(true);
+    expect(fixStrictRes.warnings).toEqual([]);
+
+    // 4. catalog text output exposes border style, icon, and default stackCount
+    const catalogText = execFileSync('node', [CLI_PATH, 'catalog', '--provider', 'k8s'], {
+      encoding: 'utf8',
+    });
+    expect(catalogText).toContain('k8s-pod-box [k8s]');
+    expect(catalogText).toContain('border=solid');
+    expect(catalogText).toContain('stack=3');
   });
 });

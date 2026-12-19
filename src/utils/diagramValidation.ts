@@ -26,6 +26,7 @@ import {
   findSmallestContainingGroup,
   inferContainment,
 } from './geometry';
+import { getGroupHeaderLayout } from './roughSvg';
 
 export interface ValidationIssue {
   severity: 'error' | 'warning';
@@ -183,6 +184,23 @@ function checkColorTheme(
   }
 }
 
+function checkLocked(
+  raw: Record<string, unknown>,
+  kind: 'group' | 'node' | 'text',
+  id: string,
+  errors: ValidationIssue[]
+): void {
+  if (raw.locked !== undefined && typeof raw.locked !== 'boolean') {
+    errors.push({
+      severity: 'error',
+      code: 'INVALID_LOCKED',
+      message: `${kind} "${id}" has invalid locked value "${String(raw.locked)}". Expected a boolean.`,
+      elementKind: kind,
+      elementId: id,
+    });
+  }
+}
+
 function checkStackCount(
   raw: Record<string, unknown>,
   kind: 'group' | 'node',
@@ -316,6 +334,7 @@ export function validateDiagramJson(
     }
     checkColorTheme(entry, 'group', id, errors);
     checkStackCount(entry, 'group', id, errors);
+    checkLocked(entry, 'group', id, errors);
     if (entry.layout !== undefined && !VALID_GROUP_LAYOUTS.has(entry.layout as GroupLayoutMode)) {
       errors.push({
         severity: 'error',
@@ -428,6 +447,7 @@ export function validateDiagramJson(
     }
     checkColorTheme(entry, 'node', id, errors);
     checkStackCount(entry, 'node', id, errors);
+    checkLocked(entry, 'node', id, errors);
     const box = checkBoxGeometry(entry, 'node', id, 110, 60, errors);
     if (box && unique) {
       nodeBoxes.push(box);
@@ -473,6 +493,7 @@ export function validateDiagramJson(
       });
     }
     checkColorTheme(entry, 'text', id, errors);
+    checkLocked(entry, 'text', id, errors);
     const box = checkBoxGeometry(entry, 'text', id, 100, 44, errors);
     if (box && unique) textBoxes.push(box);
     if (typeof entry.parentId === 'string' && entry.parentId.trim() && !groupIds.has(entry.parentId.trim())) {
@@ -684,12 +705,50 @@ export function validateDiagramJson(
   let normalizedDoc = codecResult.ok ? codecResult.doc : null;
   if (normalizedDoc && options.autoFixContainment && normalizedDoc.groups.length > 0) {
     normalizedDoc = inferContainment(normalizedDoc);
+    const fixedGroupParents = new Map(normalizedDoc.groups.map((g) => [g.id, g.parentId]));
+    const fixedNodeParents = new Map(normalizedDoc.nodes.map((n) => [n.id, n.parentId]));
+    const fixedTextParents = new Map(normalizedDoc.texts.map((t) => [t.id, t.parentId]));
+    for (const g of groupBoxes) g.parentId = fixedGroupParents.get(g.id);
+    for (const n of nodeBoxes) n.parentId = fixedNodeParents.get(n.id);
+    for (const t of textBoxes) t.parentId = fixedTextParents.get(t.id);
   }
 
   if (normalizedDoc) {
-    groupBoxes.forEach((g) => checkContainment(g, 'group', normalizedDoc.groups));
-    nodeBoxes.forEach((n) => checkContainment(n, 'node', normalizedDoc.groups));
-    textBoxes.forEach((t) => checkContainment(t, 'text', normalizedDoc.groups));
+    const parsedGroupById = new Map(normalizedDoc.groups.map((g) => [g.id, g]));
+    const checkHeaderPillOverlap = (item: BoxItem, kind: 'group' | 'node' | 'text') => {
+      if (!item.parentId) return;
+      const parent = parsedGroupById.get(item.parentId);
+      if (!parent) return;
+      const header = getGroupHeaderLayout(parent.width, parent.label, parent.meta, parent.stackCount);
+      const pillRect = {
+        x: parent.x + header.x,
+        y: parent.y + header.y,
+        width: header.width,
+        height: header.height,
+      };
+      if (isInsideParent(item, parent) && strictOverlap(item, pillRect)) {
+        warnings.push({
+          severity: 'warning',
+          code: 'CHILD_OVERLAPS_GROUP_HEADER',
+          message: `${kind} "${item.id}" overlaps the interior header pill of parent group "${parent.id}"; leave at least 48-52px top padding.`,
+          elementKind: kind,
+          elementId: item.id,
+        });
+      }
+    };
+
+    groupBoxes.forEach((g) => {
+      checkContainment(g, 'group', normalizedDoc.groups);
+      checkHeaderPillOverlap(g, 'group');
+    });
+    nodeBoxes.forEach((n) => {
+      checkContainment(n, 'node', normalizedDoc.groups);
+      checkHeaderPillOverlap(n, 'node');
+    });
+    textBoxes.forEach((t) => {
+      checkContainment(t, 'text', normalizedDoc.groups);
+      checkHeaderPillOverlap(t, 'text');
+    });
   }
 
   const summary: DiagramSummary | null = normalizedDoc

@@ -75,9 +75,9 @@ const TERMINAL_DATA_TYPES = new Set([
   'aws-sqs',
   'aws-sns',
   'aws-kinesis',
-  'gcp-sql',
+  'gcp-cloudsql',
   'gcp-memorystore',
-  'gcp-storage',
+  'gcp-gcs',
   'gcp-bigquery',
   'gcp-pubsub',
   'azure-blob',
@@ -102,6 +102,7 @@ interface ScopeItem {
   id: string;
   width: number;
   height: number;
+  stackExtra: number;
   typeHint?: string;
 }
 
@@ -236,6 +237,7 @@ export function autoLayoutDiagram(
           id: g.id,
           width: size.width,
           height: size.height,
+          stackExtra: normalizeStackCount(g.stackCount) > 1 ? 10 : 0,
         };
       }),
       ...directNodes.map((n) => ({
@@ -244,6 +246,7 @@ export function autoLayoutDiagram(
         id: n.id,
         width: Math.max(110, n.width),
         height: Math.max(60, n.height),
+        stackExtra: normalizeStackCount(n.stackCount) > 1 ? 10 : 0,
         typeHint: n.type,
       })),
     ];
@@ -416,13 +419,13 @@ export function autoLayoutDiagram(
         let curY = 0;
         for (const it of ordered) {
           placed.push({ kind: it.kind, id: it.id, x: 0, y: curY, width: it.width, height: it.height });
-          curY = ceilGrid(curY + it.height + stackGap, grid);
+          curY = ceilGrid(curY + it.height + it.stackExtra + stackGap, grid);
         }
       } else if (explicitLayout === 'hstack') {
         let curX = 0;
         for (const it of ordered) {
           placed.push({ kind: it.kind, id: it.id, x: curX, y: 0, width: it.width, height: it.height });
-          curX = ceilGrid(curX + it.width + stackGap, grid);
+          curX = ceilGrid(curX + it.width + it.stackExtra + stackGap, grid);
         }
       } else {
         const cols = Math.max(2, Math.ceil(Math.sqrt(ordered.length)));
@@ -430,8 +433,8 @@ export function autoLayoutDiagram(
         const rows = Math.ceil(ordered.length / cols);
         const rowH: number[] = new Array(rows).fill(0);
         ordered.forEach((it, i) => {
-          colW[i % cols] = Math.max(colW[i % cols], it.width);
-          rowH[Math.floor(i / cols)] = Math.max(rowH[Math.floor(i / cols)], it.height);
+          colW[i % cols] = Math.max(colW[i % cols], it.width + it.stackExtra);
+          rowH[Math.floor(i / cols)] = Math.max(rowH[Math.floor(i / cols)], it.height + it.stackExtra);
         });
         const colX: number[] = [];
         let cx = 0;

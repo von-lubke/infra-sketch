@@ -10,6 +10,7 @@ import {
   DEFAULT_TEXT_HEIGHT,
   DEFAULT_TEXT_WIDTH,
   GRID_SIZE,
+  GROUP_STYLE_MAP,
   ICON_LABELS,
 } from '../data/catalog';
 import { ARCHITECTURE_TEMPLATES } from '../data/templates';
@@ -23,7 +24,9 @@ import {
 } from '../utils/diagramCodec';
 import { validateDiagramJson } from '../utils/diagramValidation';
 import { computeDiagramBounds } from '../utils/geometry';
+import { applyGroupStackLayouts } from '../utils/groupLayout';
 import { type IacFormat, importIacYaml } from '../utils/iacImport';
+import { extractJsonFromPng, isValidPng } from '../utils/pngMetadata';
 
 interface ParsedArgs {
   positional: string[];
@@ -42,6 +45,7 @@ function parseCliArgs(argv: string[]): ParsedArgs {
     '--provider',
     '--id',
     '--direction',
+    '--mode',
     '--format',
     '--title',
   ]);
@@ -88,15 +92,33 @@ function hasFlag(flags: Record<string, string | boolean>, ...names: string[]): b
   return names.some((n) => Boolean(flags[n]));
 }
 
-function readInputText(inputPath: string): string {
+function readInputBuffer(inputPath: string): Buffer {
   if (inputPath === '-') {
-    return readFileSync(0, 'utf8');
+    return readFileSync(0);
   }
-  return readFileSync(resolve(inputPath), 'utf8');
+  return readFileSync(resolve(inputPath));
+}
+
+function readInputText(inputPath: string): string {
+  return readInputBuffer(inputPath).toString('utf8');
+}
+
+function isImageDiagramInput(inputPath: string): boolean {
+  const lower = inputPath.toLowerCase();
+  return lower.endsWith('.svg') || lower.endsWith('.png');
 }
 
 function readDiagramInputText(inputPath: string): string {
-  const raw = readInputText(inputPath);
+  const buf = readInputBuffer(inputPath);
+  const bytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+  if (isValidPng(bytes)) {
+    const extracted = extractJsonFromPng(bytes);
+    if (!extracted) {
+      fail(`PNG "${inputPath}" does not contain embedded InfraSketch metadata.`);
+    }
+    return extracted;
+  }
+  const raw = buf.toString('utf8');
   const trimmed = raw.trimStart();
   if (trimmed.startsWith('<svg') || raw.includes('id="infrasketch-document"')) {
     const extracted = extractDiagramJsonFromSvg(raw);
@@ -210,14 +232,19 @@ function handleCatalog(flags: Record<string, string | boolean>): void {
   console.log(`Icons: ${Object.keys(ICON_LABELS).join(', ')}\n`);
   console.log('Containers (groups):');
   for (const g of CATALOG_GROUPS) {
+    const style = GROUP_STYLE_MAP[g.kind];
+    const borderTag = style?.dashed ? 'dashed' : 'solid';
+    const providerTag = g.provider ? ` [${g.provider}]` : '';
+    const iconTag = g.iconKey ? ` | icon=${g.iconKey}` : '';
     console.log(
-      `  - ${g.kind} | label="${g.label}" | size=${g.defaultWidth}x${g.defaultHeight} | theme=${g.colorTheme} | meta="${g.defaultMeta}"`
+      `  - ${g.kind}${providerTag} | label="${g.label}" | size=${g.defaultWidth}x${g.defaultHeight} | border=${borderTag}${iconTag} | theme=${g.colorTheme} | meta="${g.defaultMeta}"`
     );
   }
   console.log(`\nComponents (${components.length}):`);
   for (const c of components) {
+    const stackTag = c.defaultStackCount && c.defaultStackCount > 1 ? ` | stack=${c.defaultStackCount}` : '';
     console.log(
-      `  - ${c.id} [${c.provider}] | label="${c.label}" (${c.defaultSublabel}) | icon=${c.iconKey} | theme=${c.colorTheme}`
+      `  - ${c.id} [${c.provider}] | label="${c.label}" (${c.defaultSublabel}) | icon=${c.iconKey} | theme=${c.colorTheme}${stackTag}`
     );
   }
 }
@@ -283,7 +310,14 @@ function handleTemplates(flags: Record<string, string | boolean>): void {
 function handleValidate(positional: string[], flags: Record<string, string | boolean>): void {
   const inputPath = positional[0];
   if (!inputPath) {
-    fail('Usage: infrasketch validate <input.infrasketch.json|-> [--strict] [--fix] [-o <output.json>]');
+    fail('Usage: infrasketch validate <input.json|input.svg|input.png|-> [--strict] [--fix] [-o <output.json>]');
+  }
+
+  const strict = hasFlag(flags, '--strict');
+  const fix = hasFlag(flags, '--fix');
+  const outPath = getStringFlag(flags, '-o', '--out', '--output');
+  if (fix && !outPath && inputPath !== '-' && isImageDiagramInput(inputPath)) {
+    fail('Pass -o <output.json> when using --fix on .svg or .png inputs so the image file is not overwritten with JSON.');
   }
 
   let raw: string;
@@ -293,9 +327,6 @@ function handleValidate(positional: string[], flags: Record<string, string | boo
     fail(`Cannot read "${inputPath}": ${err instanceof Error ? err.message : String(err)}`);
   }
 
-  const strict = hasFlag(flags, '--strict');
-  const fix = hasFlag(flags, '--fix');
-  const outPath = getStringFlag(flags, '-o', '--out', '--output');
   const result = validateDiagramJson(raw, { autoFixContainment: fix });
 
   let writtenTo: string | undefined;
@@ -328,7 +359,7 @@ function handleRender(positional: string[], flags: Record<string, string | boole
   const inputPath = positional[0];
   if (!inputPath) {
     fail(
-      'Usage: infrasketch render <input.infrasketch.json|-> [-o <output.svg|->] [--bg white|transparent] [--padding <px>] [--strict] [--no-fonts] [--fix]'
+      'Usage: infrasketch render <input.json|input.svg|input.png|-> [-o <output.svg|->] [--bg white|transparent] [--padding <px>] [--strict] [--no-fonts] [--no-metadata] [--fix]'
     );
   }
 
@@ -454,7 +485,7 @@ function summarizeHierarchy(doc: DiagramDocument) {
 function handleInspect(positional: string[], flags: Record<string, string | boolean>): void {
   const inputPath = positional[0];
   if (!inputPath) {
-    fail('Usage: infrasketch inspect <input.infrasketch.json|-> [--json]');
+    fail('Usage: infrasketch inspect <input.json|input.svg|input.png|-> [--json]');
   }
 
   let raw: string;
@@ -504,7 +535,8 @@ function handleInspect(positional: string[], flags: Record<string, string | bool
   }
   console.log(`Edges (${info.edges.length}):`);
   for (const e of info.edges) {
-    console.log(`  - ${e.id}: ${e.from} -> ${e.to} [${e.routing}, ${e.lineStyle}, ${e.arrowHead}] "${e.label}"`);
+    const animTag = e.animated ? ', animated' : '';
+    console.log(`  - ${e.id}: ${e.from} -> ${e.to} [${e.routing}, ${e.lineStyle}, ${e.arrowHead}${animTag}] "${e.label}"`);
   }
 }
 
@@ -512,8 +544,13 @@ function handleLayout(positional: string[], flags: Record<string, string | boole
   const inputPath = positional[0];
   if (!inputPath) {
     fail(
-      'Usage: infrasketch layout <input.json|-> [-o <output.json|->] [--direction LR|TB] [--preserve-anchors]'
+      'Usage: infrasketch layout <input.json|input.svg|input.png|-> [-o <output.json|->] [--mode full|stacks] [--direction LR|TB] [--preserve-anchors]'
     );
+  }
+
+  const mode = (getStringFlag(flags, '--mode') ?? 'full').toLowerCase();
+  if (mode !== 'full' && mode !== 'stacks') {
+    fail(`Invalid --mode "${mode}". Expected "full" or "stacks".`);
   }
 
   const direction = parseDirectionFlag(flags);
@@ -527,19 +564,30 @@ function handleLayout(positional: string[], flags: Record<string, string | boole
     fail(`Cannot read "${inputPath}": ${err instanceof Error ? err.message : String(err)}`);
   }
 
-  let parsedJson: unknown;
-  try {
-    parsedJson = JSON.parse(raw);
-  } catch {
-    fail('Input is not valid JSON.');
+  let outDoc: DiagramDocument;
+  if (mode === 'stacks') {
+    const checked = validateDiagramJson(raw);
+    if (!checked.ok || !checked.normalizedDoc) {
+      printJson({ ok: false, error: 'Validation failed before stack layout.', errors: checked.errors }, process.stderr);
+      process.exit(1);
+    }
+    outDoc = applyGroupStackLayouts(checked.normalizedDoc);
+  } else {
+    let parsedJson: unknown;
+    try {
+      parsedJson = JSON.parse(raw);
+    } catch {
+      fail('Input is not valid JSON.');
+    }
+
+    const laidOut = hydrateAndLayoutSemanticSpec(parsedJson, { direction, updateAnchors });
+    if (!laidOut.ok) {
+      fail(laidOut.error);
+    }
+    outDoc = laidOut.doc;
   }
 
-  const laidOut = hydrateAndLayoutSemanticSpec(parsedJson, { direction, updateAnchors });
-  if (!laidOut.ok) {
-    fail(laidOut.error);
-  }
-
-  const jsonOut = `${JSON.stringify(laidOut.doc, null, 2)}\n`;
+  const jsonOut = `${JSON.stringify(outDoc, null, 2)}\n`;
   const val = validateDiagramJson(jsonOut);
 
   if (outPath && outPath !== '-') {
@@ -547,7 +595,8 @@ function handleLayout(positional: string[], flags: Record<string, string | boole
     printJson({
       ok: true,
       output: written,
-      direction,
+      mode,
+      ...(mode === 'full' ? { direction } : {}),
       summary: val.summary,
       warnings: val.warnings,
     });
@@ -623,20 +672,20 @@ Commands:
   templates [--id <template-id>] [-o <output.infrasketch.json>] [--json]
       List built-in starter templates or export one as a JSON document.
 
-  layout <input.json|-> [-o <output.json|->] [--direction LR|TB] [--preserve-anchors]
-      Run container-aware DAG auto-layout on a full or semantic-only diagram JSON.
+  layout <input.json|input.svg|input.png|-> [-o <output.json|->] [--mode full|stacks] [--direction LR|TB] [--preserve-anchors]
+      Run full container-aware DAG auto-layout, or --mode stacks to re-pack only vstack/hstack/grid containers.
 
   import <compose.yml|k8s.yaml|-> [--format auto|compose|k8s] [--direction LR|TB] [--title "..."] [-o <output.json|->]
       Convert Docker Compose or multi-document Kubernetes YAML into a laid-out .infrasketch.json.
 
-  validate <input.json|input.svg|-> [--strict] [--fix] [-o <output.json>]
-      Validate schema, catalog references, containment, and node/group overlaps.
+  validate <input.json|input.svg|input.png|-> [--strict] [--fix] [-o <output.json>]
+      Validate schema, catalog references, containment, header pill clearance, and node/group overlaps.
 
-  render <input.json|-> [-o <output.svg|->] [--bg white|transparent] [--padding 32] [--strict] [--no-fonts] [--no-metadata] [--fix]
-      Validate and render an InfraSketch JSON document into a standalone RoughJS SVG file.
+  render <input.json|input.svg|input.png|-> [-o <output.svg|->] [--bg white|transparent] [--padding 32] [--strict] [--no-fonts] [--no-metadata] [--fix]
+      Validate and render an InfraSketch diagram into a standalone RoughJS SVG file.
 
-  inspect <input.json|input.svg|-> [--json]
-      Summarize diagram hierarchy, bounds, nodes, containers, and edges.
+  inspect <input.json|input.svg|input.png|-> [--json]
+      Summarize diagram hierarchy, bounds, nodes, containers, stack counts, layouts, and edges.
 `);
 }
 

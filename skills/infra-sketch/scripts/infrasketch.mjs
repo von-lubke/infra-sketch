@@ -4275,6 +4275,206 @@ function getVisibleDiagramState(doc, endpointDoc) {
 		resolveVisibleEndpoint
 	};
 }
+function snapCeil(val, grid = 20) {
+	return Math.ceil(val / grid) * grid;
+}
+/**
+* Recursively arranges direct children of containers with `layout` set to `'vstack'`, `'hstack'`,
+* or `'grid'` bottom-up, shifting nested descendants rigidly and resizing containers to fit.
+*/
+function applyGroupStackLayouts(doc, options = {}) {
+	if (doc.groups.filter((g) => g.layout && g.layout !== "free" && !g.locked).length === 0) return doc;
+	const grid = options.gridSize ?? 20;
+	const groups = doc.groups.map((g) => ({ ...g }));
+	const nodes = doc.nodes.map((n) => ({ ...n }));
+	const texts = doc.texts.map((t) => ({ ...t }));
+	const groupMap = new Map(groups.map((g) => [g.id, g]));
+	const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+	const textMap = new Map(texts.map((t) => [t.id, t]));
+	const depthOf = (g) => {
+		let depth = 0;
+		let cur = g;
+		const seen = /* @__PURE__ */ new Set();
+		while (cur?.parentId && !seen.has(cur.id)) {
+			seen.add(cur.id);
+			cur = groupMap.get(cur.parentId);
+			if (cur) depth++;
+		}
+		return depth;
+	};
+	const orderedGroups = [...groups].sort((a, b) => depthOf(b) - depthOf(a));
+	const shiftGroupSubtree = (rootGroupId, dx, dy) => {
+		if (dx === 0 && dy === 0) return;
+		const desc = getGroupDescendantIds({
+			groups,
+			nodes,
+			texts
+		}, [rootGroupId]);
+		for (const gid of desc.groupIds) {
+			const g = groupMap.get(gid);
+			if (g) {
+				g.x += dx;
+				g.y += dy;
+			}
+		}
+		for (const nid of desc.nodeIds) {
+			const n = nodeMap.get(nid);
+			if (n) {
+				n.x += dx;
+				n.y += dy;
+			}
+		}
+		for (const tid of desc.textIds) {
+			const t = textMap.get(tid);
+			if (t) {
+				t.x += dx;
+				t.y += dy;
+			}
+		}
+	};
+	let anyChanged = false;
+	for (const grp of orderedGroups) {
+		const mode = grp.layout;
+		if (!mode || mode === "free" || grp.locked) continue;
+		if (options.onlyGroupIds && !options.onlyGroupIds.has(grp.id)) continue;
+		const children = [
+			...groups.filter((g) => g.parentId === grp.id).map((g) => ({
+				kind: "group",
+				id: g.id,
+				x: g.x,
+				y: g.y,
+				width: g.width,
+				height: g.height,
+				stackExtra: normalizeStackCount(g.stackCount) > 1 ? 10 : 0
+			})),
+			...nodes.filter((n) => n.parentId === grp.id).map((n) => ({
+				kind: "node",
+				id: n.id,
+				x: n.x,
+				y: n.y,
+				width: n.width,
+				height: n.height,
+				stackExtra: normalizeStackCount(n.stackCount) > 1 ? 10 : 0
+			})),
+			...texts.filter((t) => t.parentId === grp.id).map((t) => ({
+				kind: "text",
+				id: t.id,
+				x: t.x,
+				y: t.y,
+				width: t.width,
+				height: t.height,
+				stackExtra: 0
+			}))
+		];
+		if (children.length === 0) continue;
+		if (mode === "vstack") children.sort((a, b) => a.y - b.y || a.x - b.x || a.id.localeCompare(b.id));
+		else if (mode === "hstack") children.sort((a, b) => a.x - b.x || a.y - b.y || a.id.localeCompare(b.id));
+		else children.sort((a, b) => Math.round(a.y / 60) - Math.round(b.y / 60) || a.x - b.x || a.id.localeCompare(b.id));
+		const padTop = 52;
+		const padSide = 28;
+		const padBottom = 28;
+		const gap = 20;
+		const placements = /* @__PURE__ */ new Map();
+		let maxRight = grp.x + padSide;
+		let maxBottom = grp.y + padTop;
+		if (mode === "vstack") {
+			let curY = grp.y + padTop;
+			const colX = grp.x + padSide;
+			for (const ch of children) {
+				placements.set(`${ch.kind}:${ch.id}`, {
+					x: colX,
+					y: curY
+				});
+				maxRight = Math.max(maxRight, colX + ch.width + ch.stackExtra);
+				maxBottom = Math.max(maxBottom, curY + ch.height + ch.stackExtra);
+				curY += ch.height + gap + ch.stackExtra;
+			}
+		} else if (mode === "hstack") {
+			let curX = grp.x + padSide;
+			const rowY = grp.y + padTop;
+			for (const ch of children) {
+				placements.set(`${ch.kind}:${ch.id}`, {
+					x: curX,
+					y: rowY
+				});
+				maxRight = Math.max(maxRight, curX + ch.width + ch.stackExtra);
+				maxBottom = Math.max(maxBottom, rowY + ch.height + ch.stackExtra);
+				curX += ch.width + gap + ch.stackExtra;
+			}
+		} else {
+			const cols = Math.max(2, Math.ceil(Math.sqrt(children.length)));
+			const colWidths = new Array(cols).fill(0);
+			const rowCount = Math.ceil(children.length / cols);
+			const rowHeights = new Array(rowCount).fill(0);
+			children.forEach((ch, idx) => {
+				const col = idx % cols;
+				const row = Math.floor(idx / cols);
+				colWidths[col] = Math.max(colWidths[col], ch.width + ch.stackExtra);
+				rowHeights[row] = Math.max(rowHeights[row], ch.height + ch.stackExtra);
+			});
+			const colStarts = [];
+			let cx = grp.x + padSide;
+			for (let c = 0; c < cols; c++) {
+				colStarts.push(cx);
+				cx += colWidths[c] + gap;
+			}
+			const rowStarts = [];
+			let cy = grp.y + padTop;
+			for (let r = 0; r < rowCount; r++) {
+				rowStarts.push(cy);
+				cy += rowHeights[r] + gap;
+			}
+			children.forEach((ch, idx) => {
+				const col = idx % cols;
+				const row = Math.floor(idx / cols);
+				const nx = colStarts[col];
+				const ny = rowStarts[row];
+				placements.set(`${ch.kind}:${ch.id}`, {
+					x: nx,
+					y: ny
+				});
+				maxRight = Math.max(maxRight, nx + ch.width + ch.stackExtra);
+				maxBottom = Math.max(maxBottom, ny + ch.height + ch.stackExtra);
+			});
+		}
+		for (const ch of children) {
+			const next = placements.get(`${ch.kind}:${ch.id}`);
+			if (!next) continue;
+			const dx = Math.round(next.x - ch.x);
+			const dy = Math.round(next.y - ch.y);
+			if (dx === 0 && dy === 0) continue;
+			anyChanged = true;
+			if (ch.kind === "group") shiftGroupSubtree(ch.id, dx, dy);
+			else if (ch.kind === "node") {
+				const n = nodeMap.get(ch.id);
+				if (n) {
+					n.x += dx;
+					n.y += dy;
+				}
+			} else {
+				const t = textMap.get(ch.id);
+				if (t) {
+					t.x += dx;
+					t.y += dy;
+				}
+			}
+		}
+		const nextW = Math.max(160, snapCeil(maxRight - grp.x + padSide, grid));
+		const nextH = Math.max(120, snapCeil(maxBottom - grp.y + padBottom, grid));
+		if (grp.width !== nextW || grp.height !== nextH) {
+			grp.width = nextW;
+			grp.height = nextH;
+			anyChanged = true;
+		}
+	}
+	if (!anyChanged) return doc;
+	return {
+		...doc,
+		groups,
+		nodes,
+		texts
+	};
+}
 // src/utils/diagramOps.ts
 /**
 * Ensures child groups always appear after their parent groups in render/hit order.
@@ -4771,9 +4971,9 @@ const TERMINAL_DATA_TYPES = /* @__PURE__ */ new Set([
 	"aws-sqs",
 	"aws-sns",
 	"aws-kinesis",
-	"gcp-sql",
+	"gcp-cloudsql",
 	"gcp-memorystore",
-	"gcp-storage",
+	"gcp-gcs",
 	"gcp-bigquery",
 	"gcp-pubsub",
 	"azure-blob",
@@ -4874,7 +5074,8 @@ function autoLayoutDiagram(doc, options = {}) {
 				kind: "group",
 				id: g.id,
 				width: size.width,
-				height: size.height
+				height: size.height,
+				stackExtra: normalizeStackCount(g.stackCount) > 1 ? 10 : 0
 			};
 		}), ...directNodes.map((n) => ({
 			key: `node:${n.id}`,
@@ -4882,6 +5083,7 @@ function autoLayoutDiagram(doc, options = {}) {
 			id: n.id,
 			width: Math.max(110, n.width),
 			height: Math.max(60, n.height),
+			stackExtra: normalizeStackCount(n.stackCount) > 1 ? 10 : 0,
 			typeHint: n.type
 		}))];
 		const directKeys = new Set(items.map((i) => i.key));
@@ -5002,7 +5204,7 @@ function autoLayoutDiagram(doc, options = {}) {
 						width: it.width,
 						height: it.height
 					});
-					curY = ceilGrid(curY + it.height + stackGap, grid);
+					curY = ceilGrid(curY + it.height + it.stackExtra + stackGap, grid);
 				}
 			} else if (explicitLayout === "hstack") {
 				let curX = 0;
@@ -5015,7 +5217,7 @@ function autoLayoutDiagram(doc, options = {}) {
 						width: it.width,
 						height: it.height
 					});
-					curX = ceilGrid(curX + it.width + stackGap, grid);
+					curX = ceilGrid(curX + it.width + it.stackExtra + stackGap, grid);
 				}
 			} else {
 				const cols = Math.max(2, Math.ceil(Math.sqrt(ordered.length)));
@@ -5023,8 +5225,8 @@ function autoLayoutDiagram(doc, options = {}) {
 				const rows = Math.ceil(ordered.length / cols);
 				const rowH = new Array(rows).fill(0);
 				ordered.forEach((it, i) => {
-					colW[i % cols] = Math.max(colW[i % cols], it.width);
-					rowH[Math.floor(i / cols)] = Math.max(rowH[Math.floor(i / cols)], it.height);
+					colW[i % cols] = Math.max(colW[i % cols], it.width + it.stackExtra);
+					rowH[Math.floor(i / cols)] = Math.max(rowH[Math.floor(i / cols)], it.height + it.stackExtra);
 				});
 				const colX = [];
 				let cx = 0;
@@ -5469,6 +5671,15 @@ function checkColorTheme(raw, kind, id, errors) {
 		elementId: id
 	});
 }
+function checkLocked(raw, kind, id, errors) {
+	if (raw.locked !== void 0 && typeof raw.locked !== "boolean") errors.push({
+		severity: "error",
+		code: "INVALID_LOCKED",
+		message: `${kind} "${id}" has invalid locked value "${String(raw.locked)}". Expected a boolean.`,
+		elementKind: kind,
+		elementId: id
+	});
+}
 function checkStackCount(raw, kind, id, errors) {
 	if (raw.stackCount === void 0) return;
 	if (typeof raw.stackCount !== "number" || !Number.isFinite(raw.stackCount) || !Number.isInteger(raw.stackCount) || raw.stackCount < 1 || raw.stackCount > 99) errors.push({
@@ -5601,6 +5812,7 @@ function validateDiagramJson(rawText, options = {}) {
 		});
 		checkColorTheme(entry, "group", id, errors);
 		checkStackCount(entry, "group", id, errors);
+		checkLocked(entry, "group", id, errors);
 		if (entry.layout !== void 0 && !VALID_GROUP_LAYOUTS.has(entry.layout)) errors.push({
 			severity: "error",
 			code: "INVALID_GROUP_LAYOUT",
@@ -5698,6 +5910,7 @@ function validateDiagramJson(rawText, options = {}) {
 		});
 		checkColorTheme(entry, "node", id, errors);
 		checkStackCount(entry, "node", id, errors);
+		checkLocked(entry, "node", id, errors);
 		const box = checkBoxGeometry(entry, "node", id, 110, 60, errors);
 		if (box && unique) {
 			nodeBoxes.push(box);
@@ -5738,6 +5951,7 @@ function validateDiagramJson(rawText, options = {}) {
 			elementId: id
 		});
 		checkColorTheme(entry, "text", id, errors);
+		checkLocked(entry, "text", id, errors);
 		const box = checkBoxGeometry(entry, "text", id, 100, 44, errors);
 		if (box && unique) textBoxes.push(box);
 		if (typeof entry.parentId === "string" && entry.parentId.trim() && !groupIds.has(entry.parentId.trim())) errors.push({
@@ -5903,11 +6117,48 @@ function validateDiagramJson(rawText, options = {}) {
 	};
 	const codecResult = parseAndValidateDiagramJson(rawText);
 	let normalizedDoc = codecResult.ok ? codecResult.doc : null;
-	if (normalizedDoc && options.autoFixContainment && normalizedDoc.groups.length > 0) normalizedDoc = inferContainment(normalizedDoc);
+	if (normalizedDoc && options.autoFixContainment && normalizedDoc.groups.length > 0) {
+		normalizedDoc = inferContainment(normalizedDoc);
+		const fixedGroupParents = new Map(normalizedDoc.groups.map((g) => [g.id, g.parentId]));
+		const fixedNodeParents = new Map(normalizedDoc.nodes.map((n) => [n.id, n.parentId]));
+		const fixedTextParents = new Map(normalizedDoc.texts.map((t) => [t.id, t.parentId]));
+		for (const g of groupBoxes) g.parentId = fixedGroupParents.get(g.id);
+		for (const n of nodeBoxes) n.parentId = fixedNodeParents.get(n.id);
+		for (const t of textBoxes) t.parentId = fixedTextParents.get(t.id);
+	}
 	if (normalizedDoc) {
-		groupBoxes.forEach((g) => checkContainment(g, "group", normalizedDoc.groups));
-		nodeBoxes.forEach((n) => checkContainment(n, "node", normalizedDoc.groups));
-		textBoxes.forEach((t) => checkContainment(t, "text", normalizedDoc.groups));
+		const parsedGroupById = new Map(normalizedDoc.groups.map((g) => [g.id, g]));
+		const checkHeaderPillOverlap = (item, kind) => {
+			if (!item.parentId) return;
+			const parent = parsedGroupById.get(item.parentId);
+			if (!parent) return;
+			const header = getGroupHeaderLayout(parent.width, parent.label, parent.meta, parent.stackCount);
+			const pillRect = {
+				x: parent.x + header.x,
+				y: parent.y + header.y,
+				width: header.width,
+				height: header.height
+			};
+			if (isInsideParent(item, parent) && strictOverlap(item, pillRect)) warnings.push({
+				severity: "warning",
+				code: "CHILD_OVERLAPS_GROUP_HEADER",
+				message: `${kind} "${item.id}" overlaps the interior header pill of parent group "${parent.id}"; leave at least 48-52px top padding.`,
+				elementKind: kind,
+				elementId: item.id
+			});
+		};
+		groupBoxes.forEach((g) => {
+			checkContainment(g, "group", normalizedDoc.groups);
+			checkHeaderPillOverlap(g, "group");
+		});
+		nodeBoxes.forEach((n) => {
+			checkContainment(n, "node", normalizedDoc.groups);
+			checkHeaderPillOverlap(n, "node");
+		});
+		textBoxes.forEach((t) => {
+			checkContainment(t, "text", normalizedDoc.groups);
+			checkHeaderPillOverlap(t, "text");
+		});
 	}
 	const summary = normalizedDoc ? {
 		title: normalizedDoc.title,
@@ -13249,6 +13500,87 @@ function importIacYaml(rawYaml, options = {}) {
 	if (detected === "k8s") return importKubernetesYaml(parsedDocs, options, warnings);
 	return importDockerCompose(composeDoc, options, warnings);
 }
+// src/utils/pngMetadata.ts
+const PNG_SIGNATURE = new Uint8Array([
+	137,
+	80,
+	78,
+	71,
+	13,
+	10,
+	26,
+	10
+]);
+(() => {
+	const table = /* @__PURE__ */ new Uint32Array(256);
+	for (let n = 0; n < 256; n++) {
+		let c = n;
+		for (let k = 0; k < 8; k++) c = (c & 1) !== 0 ? 0xedb88320 ^ c >>> 1 : c >>> 1;
+		table[n] = c >>> 0;
+	}
+	return table;
+})();
+function readUint32BE(buf, offset) {
+	return (buf[offset] << 24 | buf[offset + 1] << 16 | buf[offset + 2] << 8 | buf[offset + 3]) >>> 0;
+}
+function isValidPng(bytes) {
+	if (bytes.length < PNG_SIGNATURE.length) return false;
+	for (let i = 0; i < PNG_SIGNATURE.length; i++) if (bytes[i] !== PNG_SIGNATURE[i]) return false;
+	return true;
+}
+function readAscii(bytes, start, end) {
+	let out = "";
+	for (let i = start; i < end; i++) out += String.fromCharCode(bytes[i]);
+	return out;
+}
+function extractKeywordFromTextChunk(data) {
+	let nullIdx = -1;
+	for (let i = 0; i < data.length; i++) if (data[i] === 0) {
+		nullIdx = i;
+		break;
+	}
+	if (nullIdx <= 0) return null;
+	return {
+		keyword: readAscii(data, 0, nullIdx),
+		nullIndex: nullIdx
+	};
+}
+/**
+* Extracts a previously embedded JSON payload from a PNG `iTXt` or `tEXt` chunk.
+*/
+function extractJsonFromPng(pngBytes, keyword = "infrasketch") {
+	if (!isValidPng(pngBytes)) return null;
+	const decoder = new TextDecoder("utf-8");
+	let offset = PNG_SIGNATURE.length;
+	while (offset + 12 <= pngBytes.length) {
+		const length = readUint32BE(pngBytes, offset);
+		const totalLen = 12 + length;
+		if (offset + totalLen > pngBytes.length) break;
+		const type = readAscii(pngBytes, offset + 4, offset + 8);
+		const data = pngBytes.subarray(offset + 8, offset + 8 + length);
+		if (type === "iTXt") {
+			const kw = extractKeywordFromTextChunk(data);
+			if (kw && kw.keyword === keyword) {
+				let idx = kw.nullIndex + 1;
+				if (idx + 2 > data.length) return null;
+				const compressionFlag = data[idx++];
+				idx++;
+				if (compressionFlag !== 0) return null;
+				while (idx < data.length && data[idx] !== 0) idx++;
+				idx++;
+				while (idx < data.length && data[idx] !== 0) idx++;
+				idx++;
+				if (idx <= data.length) return decoder.decode(data.subarray(idx));
+			}
+		} else if (type === "tEXt") {
+			const kw = extractKeywordFromTextChunk(data);
+			if (kw && kw.keyword === keyword) return decoder.decode(data.subarray(kw.nullIndex + 1));
+		}
+		offset += totalLen;
+		if (type === "IEND") break;
+	}
+	return null;
+}
 // src/cli/infrasketch.ts
 function parseCliArgs(argv) {
 	const positional = [];
@@ -13262,6 +13594,7 @@ function parseCliArgs(argv) {
 		"--provider",
 		"--id",
 		"--direction",
+		"--mode",
 		"--format",
 		"--title"
 	]);
@@ -13304,12 +13637,26 @@ function getStringFlag(flags, ...names) {
 function hasFlag(flags, ...names) {
 	return names.some((n) => Boolean(flags[n]));
 }
+function readInputBuffer(inputPath) {
+	if (inputPath === "-") return readFileSync(0);
+	return readFileSync(resolve(inputPath));
+}
 function readInputText(inputPath) {
-	if (inputPath === "-") return readFileSync(0, "utf8");
-	return readFileSync(resolve(inputPath), "utf8");
+	return readInputBuffer(inputPath).toString("utf8");
+}
+function isImageDiagramInput(inputPath) {
+	const lower = inputPath.toLowerCase();
+	return lower.endsWith(".svg") || lower.endsWith(".png");
 }
 function readDiagramInputText(inputPath) {
-	const raw = readInputText(inputPath);
+	const buf = readInputBuffer(inputPath);
+	const bytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+	if (isValidPng(bytes)) {
+		const extracted = extractJsonFromPng(bytes);
+		if (!extracted) fail(`PNG "${inputPath}" does not contain embedded InfraSketch metadata.`);
+		return extracted;
+	}
+	const raw = buf.toString("utf8");
 	if (raw.trimStart().startsWith("<svg") || raw.includes("id=\"infrasketch-document\"")) {
 		const extracted = extractDiagramJsonFromSvg(raw);
 		if (!extracted) fail(`SVG "${inputPath}" does not contain embedded InfraSketch metadata.`);
@@ -13398,9 +13745,17 @@ function handleCatalog(flags) {
 	console.log(`Themes: ${COLOR_THEME_LIST.map((t) => t.id).join(", ")}`);
 	console.log(`Icons: ${Object.keys(ICON_LABELS).join(", ")}\n`);
 	console.log("Containers (groups):");
-	for (const g of CATALOG_GROUPS) console.log(`  - ${g.kind} | label="${g.label}" | size=${g.defaultWidth}x${g.defaultHeight} | theme=${g.colorTheme} | meta="${g.defaultMeta}"`);
+	for (const g of CATALOG_GROUPS) {
+		const borderTag = GROUP_STYLE_MAP[g.kind]?.dashed ? "dashed" : "solid";
+		const providerTag = g.provider ? ` [${g.provider}]` : "";
+		const iconTag = g.iconKey ? ` | icon=${g.iconKey}` : "";
+		console.log(`  - ${g.kind}${providerTag} | label="${g.label}" | size=${g.defaultWidth}x${g.defaultHeight} | border=${borderTag}${iconTag} | theme=${g.colorTheme} | meta="${g.defaultMeta}"`);
+	}
 	console.log(`\nComponents (${components.length}):`);
-	for (const c of components) console.log(`  - ${c.id} [${c.provider}] | label="${c.label}" (${c.defaultSublabel}) | icon=${c.iconKey} | theme=${c.colorTheme}`);
+	for (const c of components) {
+		const stackTag = c.defaultStackCount && c.defaultStackCount > 1 ? ` | stack=${c.defaultStackCount}` : "";
+		console.log(`  - ${c.id} [${c.provider}] | label="${c.label}" (${c.defaultSublabel}) | icon=${c.iconKey} | theme=${c.colorTheme}${stackTag}`);
+	}
 }
 function handleTemplates(flags) {
 	const id = getStringFlag(flags, "--id");
@@ -13452,16 +13807,17 @@ function handleTemplates(flags) {
 }
 function handleValidate(positional, flags) {
 	const inputPath = positional[0];
-	if (!inputPath) fail("Usage: infrasketch validate <input.infrasketch.json|-> [--strict] [--fix] [-o <output.json>]");
+	if (!inputPath) fail("Usage: infrasketch validate <input.json|input.svg|input.png|-> [--strict] [--fix] [-o <output.json>]");
+	const strict = hasFlag(flags, "--strict");
+	const fix = hasFlag(flags, "--fix");
+	const outPath = getStringFlag(flags, "-o", "--out", "--output");
+	if (fix && !outPath && inputPath !== "-" && isImageDiagramInput(inputPath)) fail("Pass -o <output.json> when using --fix on .svg or .png inputs so the image file is not overwritten with JSON.");
 	let raw;
 	try {
 		raw = readDiagramInputText(inputPath);
 	} catch (err) {
 		fail(`Cannot read "${inputPath}": ${err instanceof Error ? err.message : String(err)}`);
 	}
-	const strict = hasFlag(flags, "--strict");
-	const fix = hasFlag(flags, "--fix");
-	const outPath = getStringFlag(flags, "-o", "--out", "--output");
 	const result = validateDiagramJson(raw, { autoFixContainment: fix });
 	let writtenTo;
 	if (fix && result.ok && result.normalizedDoc) {
@@ -13483,7 +13839,7 @@ function handleValidate(positional, flags) {
 }
 function handleRender(positional, flags) {
 	const inputPath = positional[0];
-	if (!inputPath) fail("Usage: infrasketch render <input.infrasketch.json|-> [-o <output.svg|->] [--bg white|transparent] [--padding <px>] [--strict] [--no-fonts] [--fix]");
+	if (!inputPath) fail("Usage: infrasketch render <input.json|input.svg|input.png|-> [-o <output.svg|->] [--bg white|transparent] [--padding <px>] [--strict] [--no-fonts] [--no-metadata] [--fix]");
 	const bgArg = (getStringFlag(flags, "--bg") ?? "white").toLowerCase();
 	if (bgArg !== "white" && bgArg !== "transparent") fail(`Invalid --bg "${bgArg}". Expected "white" or "transparent".`);
 	const padArg = getStringFlag(flags, "--padding");
@@ -13603,7 +13959,7 @@ function summarizeHierarchy(doc) {
 }
 function handleInspect(positional, flags) {
 	const inputPath = positional[0];
-	if (!inputPath) fail("Usage: infrasketch inspect <input.infrasketch.json|-> [--json]");
+	if (!inputPath) fail("Usage: infrasketch inspect <input.json|input.svg|input.png|-> [--json]");
 	let raw;
 	try {
 		raw = readDiagramInputText(inputPath);
@@ -13645,11 +14001,16 @@ function handleInspect(positional, flags) {
 	console.log(`Texts (${info.texts.length}):`);
 	for (const t of info.texts) console.log(`  - ${t.id} [${t.variant}] ${JSON.stringify(t.text)} (${t.box.x},${t.box.y})`);
 	console.log(`Edges (${info.edges.length}):`);
-	for (const e of info.edges) console.log(`  - ${e.id}: ${e.from} -> ${e.to} [${e.routing}, ${e.lineStyle}, ${e.arrowHead}] "${e.label}"`);
+	for (const e of info.edges) {
+		const animTag = e.animated ? ", animated" : "";
+		console.log(`  - ${e.id}: ${e.from} -> ${e.to} [${e.routing}, ${e.lineStyle}, ${e.arrowHead}${animTag}] "${e.label}"`);
+	}
 }
 function handleLayout(positional, flags) {
 	const inputPath = positional[0];
-	if (!inputPath) fail("Usage: infrasketch layout <input.json|-> [-o <output.json|->] [--direction LR|TB] [--preserve-anchors]");
+	if (!inputPath) fail("Usage: infrasketch layout <input.json|input.svg|input.png|-> [-o <output.json|->] [--mode full|stacks] [--direction LR|TB] [--preserve-anchors]");
+	const mode = (getStringFlag(flags, "--mode") ?? "full").toLowerCase();
+	if (mode !== "full" && mode !== "stacks") fail(`Invalid --mode "${mode}". Expected "full" or "stacks".`);
 	const direction = parseDirectionFlag(flags);
 	const updateAnchors = !hasFlag(flags, "--preserve-anchors");
 	const outPath = getStringFlag(flags, "-o", "--out", "--output");
@@ -13659,24 +14020,40 @@ function handleLayout(positional, flags) {
 	} catch (err) {
 		fail(`Cannot read "${inputPath}": ${err instanceof Error ? err.message : String(err)}`);
 	}
-	let parsedJson;
-	try {
-		parsedJson = JSON.parse(raw);
-	} catch {
-		fail("Input is not valid JSON.");
+	let outDoc;
+	if (mode === "stacks") {
+		const checked = validateDiagramJson(raw);
+		if (!checked.ok || !checked.normalizedDoc) {
+			printJson({
+				ok: false,
+				error: "Validation failed before stack layout.",
+				errors: checked.errors
+			}, process.stderr);
+			process.exit(1);
+		}
+		outDoc = applyGroupStackLayouts(checked.normalizedDoc);
+	} else {
+		let parsedJson;
+		try {
+			parsedJson = JSON.parse(raw);
+		} catch {
+			fail("Input is not valid JSON.");
+		}
+		const laidOut = hydrateAndLayoutSemanticSpec(parsedJson, {
+			direction,
+			updateAnchors
+		});
+		if (!laidOut.ok) fail(laidOut.error);
+		outDoc = laidOut.doc;
 	}
-	const laidOut = hydrateAndLayoutSemanticSpec(parsedJson, {
-		direction,
-		updateAnchors
-	});
-	if (!laidOut.ok) fail(laidOut.error);
-	const jsonOut = `${JSON.stringify(laidOut.doc, null, 2)}\n`;
+	const jsonOut = `${JSON.stringify(outDoc, null, 2)}\n`;
 	const val = validateDiagramJson(jsonOut);
 	if (outPath && outPath !== "-") {
 		printJson({
 			ok: true,
 			output: writeOutputFile(outPath, jsonOut),
-			direction,
+			mode,
+			...mode === "full" ? { direction } : {},
 			summary: val.summary,
 			warnings: val.warnings
 		});
@@ -13733,20 +14110,20 @@ Commands:
   templates [--id <template-id>] [-o <output.infrasketch.json>] [--json]
       List built-in starter templates or export one as a JSON document.
 
-  layout <input.json|-> [-o <output.json|->] [--direction LR|TB] [--preserve-anchors]
-      Run container-aware DAG auto-layout on a full or semantic-only diagram JSON.
+  layout <input.json|input.svg|input.png|-> [-o <output.json|->] [--mode full|stacks] [--direction LR|TB] [--preserve-anchors]
+      Run full container-aware DAG auto-layout, or --mode stacks to re-pack only vstack/hstack/grid containers.
 
   import <compose.yml|k8s.yaml|-> [--format auto|compose|k8s] [--direction LR|TB] [--title "..."] [-o <output.json|->]
       Convert Docker Compose or multi-document Kubernetes YAML into a laid-out .infrasketch.json.
 
-  validate <input.json|input.svg|-> [--strict] [--fix] [-o <output.json>]
-      Validate schema, catalog references, containment, and node/group overlaps.
+  validate <input.json|input.svg|input.png|-> [--strict] [--fix] [-o <output.json>]
+      Validate schema, catalog references, containment, header pill clearance, and node/group overlaps.
 
-  render <input.json|-> [-o <output.svg|->] [--bg white|transparent] [--padding 32] [--strict] [--no-fonts] [--no-metadata] [--fix]
-      Validate and render an InfraSketch JSON document into a standalone RoughJS SVG file.
+  render <input.json|input.svg|input.png|-> [-o <output.svg|->] [--bg white|transparent] [--padding 32] [--strict] [--no-fonts] [--no-metadata] [--fix]
+      Validate and render an InfraSketch diagram into a standalone RoughJS SVG file.
 
-  inspect <input.json|input.svg|-> [--json]
-      Summarize diagram hierarchy, bounds, nodes, containers, and edges.
+  inspect <input.json|input.svg|input.png|-> [--json]
+      Summarize diagram hierarchy, bounds, nodes, containers, stack counts, layouts, and edges.
 `);
 }
 function main() {
