@@ -55,6 +55,53 @@ export function normalizeStackCount(count?: number): number {
 }
 
 /**
+ * Wraps multi-line sticky-note / free-text strings consistently across Canvas SVG,
+ * standalone SVG export, and PNG canvas export using a conservative char-width budget.
+ */
+export function wrapSketchTextLines(text: string, maxWidth: number, fontSize = 13): string[] {
+  const avgCharWidth = fontSize * 0.56;
+  const maxChars = Math.max(6, Math.floor(maxWidth / avgCharWidth));
+  const result: string[] = [];
+
+  for (const rawLine of text.split('\n')) {
+    if (rawLine.length <= maxChars) {
+      result.push(rawLine);
+      continue;
+    }
+    const words = rawLine.split(/\s+/);
+    let current = '';
+    for (const word of words) {
+      if (!word) continue;
+      if (!current) {
+        if (word.length <= maxChars) {
+          current = word;
+        } else {
+          for (let i = 0; i < word.length; i += maxChars) {
+            result.push(word.slice(i, i + maxChars));
+          }
+        }
+      } else if (current.length + 1 + word.length <= maxChars) {
+        current = `${current} ${word}`;
+      } else {
+        result.push(current);
+        if (word.length <= maxChars) {
+          current = word;
+        } else {
+          for (let i = 0; i < word.length; i += maxChars) {
+            const chunk = word.slice(i, i + maxChars);
+            if (chunk.length === maxChars || i + maxChars < word.length) result.push(chunk);
+            else current = chunk;
+          }
+          if (word.length % maxChars === 0) current = '';
+        }
+      }
+    }
+    if (current) result.push(current);
+  }
+  return result.length > 0 ? result : [''];
+}
+
+/**
  * Returns back-to-front offsets for stacked cards (down-right so top headers stay unobstructed).
  */
 export function getStackLayerOffsets(stackCount?: number): Array<{ dx: number; dy: number }> {

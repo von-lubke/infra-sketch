@@ -39,6 +39,7 @@
     onQuickAddText: (variant: 'note' | 'text') => void;
     onSelectLayerItem?: (item: SelectionItem, additive: boolean) => void;
     onFocusLayerItem?: (kind: 'group' | 'node' | 'text', id: string) => void;
+    onFocusLayerEdge?: (edgeId: string) => void;
     onToggleGroupCollapse?: (groupId: string) => void;
     onToggleItemLock?: (kind: 'group' | 'node' | 'text', id: string) => void;
     onReparentItem?: (
@@ -51,6 +52,8 @@
     onInsertStencil?: (id: string) => void;
     onRenameStencil?: (id: string, name: string) => void;
     onDeleteStencil?: (id: string) => void;
+    onExportStencils?: () => void;
+    onImportStencils?: (file: File) => void;
     themeMode?: ThemeMode;
   }
 
@@ -64,6 +67,7 @@
     onQuickAddText,
     onSelectLayerItem,
     onFocusLayerItem,
+    onFocusLayerEdge,
     onToggleGroupCollapse,
     onToggleItemLock,
     onReparentItem,
@@ -72,6 +76,8 @@
     onInsertStencil,
     onRenameStencil,
     onDeleteStencil,
+    onExportStencils,
+    onImportStencils,
     themeMode = 'light',
   }: Props = $props();
 
@@ -90,7 +96,7 @@
   let search = $state('');
   let activeProvider = $state<Provider | 'all'>('all');
   const layerCount = $derived(
-    doc ? doc.groups.length + doc.nodes.length + doc.texts.length : 0
+    doc ? doc.groups.length + doc.nodes.length + doc.texts.length + doc.edges.length : 0
   );
   let canScrollLeft = $state(false);
   let canScrollRight = $state(false);
@@ -568,6 +574,8 @@
         onInsert={onInsertStencil}
         onRename={onRenameStencil}
         onDelete={onDeleteStencil}
+        {onExportStencils}
+        {onImportStencils}
       />
     {:else if sidebarMode === 'layers' && doc && onSelectLayerItem && onFocusLayerItem && onToggleGroupCollapse && onToggleItemLock && onReparentItem}
       <LayersPanel
@@ -576,6 +584,7 @@
         {themeMode}
         onSelectItem={onSelectLayerItem}
         onFocusItem={onFocusLayerItem}
+        onFocusEdge={onFocusLayerEdge}
         {onToggleGroupCollapse}
         {onToggleItemLock}
         {onReparentItem}

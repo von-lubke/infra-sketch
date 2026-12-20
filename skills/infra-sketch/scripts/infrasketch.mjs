@@ -3445,6 +3445,44 @@ function normalizeStackCount(count) {
 	return Math.min(99, Math.max(1, Math.round(count)));
 }
 /**
+* Wraps multi-line sticky-note / free-text strings consistently across Canvas SVG,
+* standalone SVG export, and PNG canvas export using a conservative char-width budget.
+*/
+function wrapSketchTextLines(text, maxWidth, fontSize = 13) {
+	const avgCharWidth = fontSize * .56;
+	const maxChars = Math.max(6, Math.floor(maxWidth / avgCharWidth));
+	const result = [];
+	for (const rawLine of text.split("\n")) {
+		if (rawLine.length <= maxChars) {
+			result.push(rawLine);
+			continue;
+		}
+		const words = rawLine.split(/\s+/);
+		let current = "";
+		for (const word of words) {
+			if (!word) continue;
+			if (!current) {
+				if (word.length <= maxChars) current = word;
+				else for (let i = 0; i < word.length; i += maxChars) result.push(word.slice(i, i + maxChars));
+			} else if (current.length + 1 + word.length <= maxChars) current = `${current} ${word}`;
+			else {
+				result.push(current);
+				if (word.length <= maxChars) current = word;
+				else {
+					for (let i = 0; i < word.length; i += maxChars) {
+						const chunk = word.slice(i, i + maxChars);
+						if (chunk.length === maxChars || i + maxChars < word.length) result.push(chunk);
+						else current = chunk;
+					}
+					if (word.length % maxChars === 0) current = "";
+				}
+			}
+		}
+		if (current) result.push(current);
+	}
+	return result.length > 0 ? result : [""];
+}
+/**
 * Returns back-to-front offsets for stacked cards (down-right so top headers stay unobstructed).
 */
 function getStackLayerOffsets(stackCount) {
@@ -4653,7 +4691,7 @@ function parseAndValidateDiagramJson(rawText) {
 			iconKey: typeof n.iconKey === "string" && ICON_PATHS[n.iconKey] ? n.iconKey : "server",
 			x: typeof n.x === "number" && Number.isFinite(n.x) ? n.x : 120 + idx * 40,
 			y: typeof n.y === "number" && Number.isFinite(n.y) ? n.y : 120 + idx * 30,
-			width: typeof n.width === "number" && Number.isFinite(n.width) && n.width >= 110 ? n.width : 168,
+			width: typeof n.width === "number" && Number.isFinite(n.width) && n.width >= 110 ? n.width : 184,
 			height: typeof n.height === "number" && Number.isFinite(n.height) && n.height >= 60 ? n.height : 76,
 			colorTheme: VALID_THEMES.has(n.colorTheme) ? n.colorTheme : "slate",
 			seed: typeof n.seed === "number" && Number.isFinite(n.seed) ? n.seed : randomSeed(),
@@ -4736,11 +4774,33 @@ function parseAndValidateDiagramJson(rawText) {
 }
 function getExportElements(doc, selection, selectionOnly = false) {
 	if (!selectionOnly || !selection || selection.length === 0) return doc;
-	const selSet = new Set(selection.map((s) => `${s.kind}:${s.id}`));
-	const groups = doc.groups.filter((g) => selSet.has(`group:${g.id}`));
-	const nodes = doc.nodes.filter((n) => selSet.has(`node:${n.id}`));
-	const texts = doc.texts.filter((t) => selSet.has(`text:${t.id}`));
-	const edges = doc.edges.filter((e) => selSet.has(`edge:${e.id}`) || selSet.has(`${e.sourceKind ?? "node"}:${e.sourceId}`) && selSet.has(`${e.targetKind ?? "node"}:${e.targetId}`));
+	const selectedGroupIds = selection.filter((s) => s.kind === "group").map((s) => s.id);
+	const descendants = getGroupDescendantIds(doc, selectedGroupIds);
+	const groupIds = /* @__PURE__ */ new Set([...selectedGroupIds, ...descendants.groupIds]);
+	const nodeIds = /* @__PURE__ */ new Set([...selection.filter((s) => s.kind === "node").map((s) => s.id), ...descendants.nodeIds]);
+	const textIds = /* @__PURE__ */ new Set([...selection.filter((s) => s.kind === "text").map((s) => s.id), ...descendants.textIds]);
+	const selectedEdgeIds = new Set(selection.filter((s) => s.kind === "edge").map((s) => s.id));
+	if (groupIds.size === 0 && nodeIds.size === 0 && textIds.size === 0 && selectedEdgeIds.size > 0) for (const edge of doc.edges) {
+		if (!selectedEdgeIds.has(edge.id)) continue;
+		if ((edge.sourceKind ?? "node") === "group") groupIds.add(edge.sourceId);
+		else nodeIds.add(edge.sourceId);
+		if ((edge.targetKind ?? "node") === "group") groupIds.add(edge.targetId);
+		else nodeIds.add(edge.targetId);
+	}
+	const hasEndpoint = (id, kind = "node") => kind === "group" ? groupIds.has(id) : nodeIds.has(id);
+	const groups = doc.groups.filter((g) => groupIds.has(g.id)).map((g) => g.parentId && !groupIds.has(g.parentId) ? {
+		...g,
+		parentId: void 0
+	} : g);
+	const nodes = doc.nodes.filter((n) => nodeIds.has(n.id)).map((n) => n.parentId && !groupIds.has(n.parentId) ? {
+		...n,
+		parentId: void 0
+	} : n);
+	const texts = doc.texts.filter((t) => textIds.has(t.id)).map((t) => t.parentId && !groupIds.has(t.parentId) ? {
+		...t,
+		parentId: void 0
+	} : t);
+	const edges = doc.edges.filter((e) => hasEndpoint(e.sourceId, e.sourceKind) && hasEndpoint(e.targetId, e.targetKind));
 	return {
 		...doc,
 		groups,
@@ -4920,6 +4980,7 @@ function buildDiagramSvgString(doc, options, selection, embeddedFontCss = "") {
 	}
 	for (const item of visible.visibleTexts) {
 		const theme = COLOR_THEMES[item.colorTheme] ?? COLOR_THEMES.amber;
+		const textClipId = `svg-txt-clip-${escapeXml(item.id)}`;
 		parts.push(`<g transform="translate(${item.x}, ${item.y})">`);
 		if (item.variant === "note") {
 			const notePaths = generateNoteSketchPaths(item.width, item.height, theme.fill, theme.stroke, item.seed);
@@ -4928,9 +4989,13 @@ function buildDiagramSvgString(doc, options, selection, embeddedFontCss = "") {
 		const padX = item.variant === "note" ? 12 : 4;
 		const padY = item.variant === "note" ? 10 : 4;
 		const textColor = item.variant === "note" ? "#0f172a" : theme.stroke;
-		item.text.split("\n").forEach((line, idx) => {
-			parts.push(`<text x="${padX}" y="${padY + 12 + idx * 18}" fill="${textColor}" font-size="13" font-family="'Architects Daughter', cursive, sans-serif">${escapeXml(line)}</text>`);
+		const lines = wrapSketchTextLines(item.text, Math.max(24, item.width - padX * 2));
+		parts.push(`<clipPath id="${textClipId}"><rect x="4" y="4" width="${Math.max(20, item.width - 8)}" height="${Math.max(20, item.height - 8)}"/></clipPath>`);
+		parts.push(`<g clip-path="url(#${textClipId})">`);
+		lines.forEach((line, idx) => {
+			parts.push(`<text x="${padX}" y="${padY + 12 + idx * 18}" fill="${textColor}" font-size="13" font-family="'Architects Daughter', cursive, sans-serif">${escapeXml(line || " ")}</text>`);
 		});
+		parts.push("</g>");
 		parts.push("</g>");
 	}
 	parts.push("</g></svg>");
@@ -5255,17 +5320,17 @@ function autoLayoutDiagram(doc, options = {}) {
 			if (direction === "LR") {
 				const colHeights = rankKeys.map((r) => {
 					const list = layers.get(r);
-					return list.reduce((sum, it) => sum + it.height, 0) + Math.max(0, list.length - 1) * crossGap;
+					return list.reduce((sum, it) => sum + it.height + it.stackExtra, 0) + Math.max(0, list.length - 1) * crossGap;
 				});
 				const maxColHeight = Math.max(...colHeights, 0);
 				let curX = 0;
 				rankKeys.forEach((r, idx) => {
 					const list = layers.get(r);
-					const colW = Math.max(...list.map((it) => it.width));
+					const colW = Math.max(...list.map((it) => it.width + it.stackExtra));
 					const colH = colHeights[idx];
 					let curY = roundGrid(Math.max(0, (maxColHeight - colH) / 2), grid);
 					for (const it of list) {
-						const x = roundGrid(curX + (colW - it.width) / 2, grid);
+						const x = roundGrid(curX + (colW - (it.width + it.stackExtra)) / 2, grid);
 						const y = curY;
 						placed.push({
 							kind: it.kind,
@@ -5275,25 +5340,25 @@ function autoLayoutDiagram(doc, options = {}) {
 							width: it.width,
 							height: it.height
 						});
-						curY = ceilGrid(y + it.height + crossGap, grid);
+						curY = ceilGrid(y + it.height + it.stackExtra + crossGap, grid);
 					}
 					curX = ceilGrid(curX + colW + primaryGap, grid);
 				});
 			} else {
 				const rowWidths = rankKeys.map((r) => {
 					const list = layers.get(r);
-					return list.reduce((sum, it) => sum + it.width, 0) + Math.max(0, list.length - 1) * crossGap;
+					return list.reduce((sum, it) => sum + it.width + it.stackExtra, 0) + Math.max(0, list.length - 1) * crossGap;
 				});
 				const maxRowWidth = Math.max(...rowWidths, 0);
 				let curY = 0;
 				rankKeys.forEach((r, idx) => {
 					const list = layers.get(r);
-					const rowH = Math.max(...list.map((it) => it.height));
+					const rowH = Math.max(...list.map((it) => it.height + it.stackExtra));
 					const rowW = rowWidths[idx];
 					let curX = roundGrid(Math.max(0, (maxRowWidth - rowW) / 2), grid);
 					for (const it of list) {
 						const x = curX;
-						const y = roundGrid(curY + (rowH - it.height) / 2, grid);
+						const y = roundGrid(curY + (rowH - (it.height + it.stackExtra)) / 2, grid);
 						placed.push({
 							kind: it.kind,
 							id: it.id,
@@ -5302,7 +5367,7 @@ function autoLayoutDiagram(doc, options = {}) {
 							width: it.width,
 							height: it.height
 						});
-						curX = ceilGrid(x + it.width + crossGap, grid);
+						curX = ceilGrid(x + it.width + it.stackExtra + crossGap, grid);
 					}
 					curY = ceilGrid(curY + rowH + primaryGap, grid);
 				});
@@ -5338,10 +5403,21 @@ function autoLayoutDiagram(doc, options = {}) {
 				height: Math.max(140, roundGrid(orig?.height ?? 220, grid))
 			};
 		}
+		const stackExtraFor = (p) => {
+			if (p.kind === "group") {
+				const g = groupMap.get(p.id);
+				return g && normalizeStackCount(g.stackCount) > 1 ? 10 : 0;
+			}
+			if (p.kind === "node") {
+				const n = nodeMap.get(p.id);
+				return n && normalizeStackCount(n.stackCount) > 1 ? 10 : 0;
+			}
+			return 0;
+		};
 		const minX = Math.min(...placed.map((p) => p.x));
 		const minY = Math.min(...placed.map((p) => p.y));
-		const maxX = Math.max(...placed.map((p) => p.x + p.width));
-		const maxY = Math.max(...placed.map((p) => p.y + p.height));
+		const maxX = Math.max(...placed.map((p) => p.x + p.width + stackExtraFor(p)));
+		const maxY = Math.max(...placed.map((p) => p.y + p.height + stackExtraFor(p)));
 		if (scopeKey === ROOT_KEY) {
 			const originX = 60;
 			const originY = 60;
@@ -5828,7 +5904,10 @@ function validateDiagramJson(rawText, options = {}) {
 			elementId: id
 		});
 		const box = checkBoxGeometry(entry, "group", id, 160, 120, errors);
-		if (box && unique) groupBoxes.push(box);
+		if (box && unique) {
+			box.stackExtra = typeof entry.stackCount === "number" && normalizeStackCount(entry.stackCount) > 1 ? 10 : 0;
+			groupBoxes.push(box);
+		}
 	});
 	const groupParentMap = /* @__PURE__ */ new Map();
 	for (const g of groupBoxes) groupParentMap.set(g.id, g.parentId);
@@ -5913,6 +5992,7 @@ function validateDiagramJson(rawText, options = {}) {
 		checkLocked(entry, "node", id, errors);
 		const box = checkBoxGeometry(entry, "node", id, 110, 60, errors);
 		if (box && unique) {
+			box.stackExtra = typeof entry.stackCount === "number" && normalizeStackCount(entry.stackCount) > 1 ? 10 : 0;
 			nodeBoxes.push(box);
 			if (typeof entry.label === "string" && entry.label.length * 6.5 > Math.max(20, box.width - 68) && entry.label.length > 22) warnings.push({
 				severity: "warning",
@@ -5953,7 +6033,21 @@ function validateDiagramJson(rawText, options = {}) {
 		checkColorTheme(entry, "text", id, errors);
 		checkLocked(entry, "text", id, errors);
 		const box = checkBoxGeometry(entry, "text", id, 100, 44, errors);
-		if (box && unique) textBoxes.push(box);
+		if (box && unique) {
+			textBoxes.push(box);
+			if (typeof entry.text === "string" && entry.text.trim()) {
+				const padX = entry.variant === "text" ? 4 : 12;
+				const padY = entry.variant === "text" ? 4 : 10;
+				const wrapped = wrapSketchTextLines(entry.text, Math.max(24, box.width - padX * 2));
+				if (padY + wrapped.length * 18 > box.height + 6) warnings.push({
+					severity: "warning",
+					code: "TEXT_MAY_OVERFLOW",
+					message: `text "${id}" wraps to ${wrapped.length} lines and may clip inside height ${box.height}px; increase height or shorten text.`,
+					elementKind: "text",
+					elementId: id
+				});
+			}
+		}
 		if (typeof entry.parentId === "string" && entry.parentId.trim() && !groupIds.has(entry.parentId.trim())) errors.push({
 			severity: "error",
 			code: "DANGLING_PARENT",
@@ -5963,6 +6057,7 @@ function validateDiagramJson(rawText, options = {}) {
 		});
 	});
 	const edgeIds = /* @__PURE__ */ new Set();
+	const seenEdgePairs = /* @__PURE__ */ new Set();
 	parsed.edges.forEach((entry, idx) => {
 		if (!isPlainObject(entry)) {
 			errors.push({
@@ -6021,6 +6116,17 @@ function validateDiagramJson(rawText, options = {}) {
 			elementKind: "edge",
 			elementId: id
 		});
+		else if (srcId && tgtId && srcValid && tgtValid) {
+			const pairKey = `${srcKind}:${srcId}->${tgtKind}:${tgtId}`;
+			if (seenEdgePairs.has(pairKey)) warnings.push({
+				severity: "warning",
+				code: "DUPLICATE_EDGE",
+				message: `edge "${id}" duplicates an existing connection from "${srcId}" to "${tgtId}".`,
+				elementKind: "edge",
+				elementId: id
+			});
+			else seenEdgePairs.add(pairKey);
+		}
 		if (entry.sourceAnchor !== void 0 && !VALID_ANCHORS.has(entry.sourceAnchor)) errors.push({
 			severity: "error",
 			code: "INVALID_ANCHOR",
@@ -6097,10 +6203,15 @@ function validateDiagramJson(rawText, options = {}) {
 	const checkContainment = (item, kind, parsedGroups) => {
 		if (item.parentId) {
 			const parent = groupBoxMap.get(item.parentId);
-			if (parent && !isInsideParent(item, parent)) warnings.push({
+			const effectiveItem = item.stackExtra ? {
+				...item,
+				width: item.width + item.stackExtra,
+				height: item.height + item.stackExtra
+			} : item;
+			if (parent && !isInsideParent(effectiveItem, parent)) warnings.push({
 				severity: "warning",
 				code: "OUTSIDE_PARENT_BOUNDS",
-				message: `${kind} "${item.id}" extends outside its parent group "${parent.id}" bounds.`,
+				message: `${kind} "${item.id}"${item.stackExtra ? " (including stack card offset)" : ""} extends outside its parent group "${parent.id}" bounds.`,
 				elementKind: kind,
 				elementId: item.id
 			});
@@ -6150,6 +6261,17 @@ function validateDiagramJson(rawText, options = {}) {
 		groupBoxes.forEach((g) => {
 			checkContainment(g, "group", normalizedDoc.groups);
 			checkHeaderPillOverlap(g, "group");
+			const grpDoc = parsedGroupById.get(g.id);
+			if (grpDoc) {
+				const header = getGroupHeaderLayout(grpDoc.width, grpDoc.label, grpDoc.meta, grpDoc.stackCount);
+				if (GROUP_HEADER_LAYOUT.paddingX * 2 + GROUP_HEADER_LAYOUT.iconSize + GROUP_HEADER_LAYOUT.iconGap + grpDoc.label.length * 7.6 + (grpDoc.meta.trim() ? 14 + grpDoc.meta.trim().length * 6.5 : 0) > header.width + 18) warnings.push({
+					severity: "warning",
+					code: "GROUP_HEADER_MAY_CLIP",
+					message: `group "${grpDoc.id}" header "${grpDoc.label}" may clip inside width ${grpDoc.width}px; shorten label/meta or widen group.`,
+					elementKind: "group",
+					elementId: grpDoc.id
+				});
+			}
 		});
 		nodeBoxes.forEach((n) => {
 			checkContainment(n, "node", normalizedDoc.groups);
@@ -12766,27 +12888,61 @@ function isRecord(val) {
 function sanitizeId(raw) {
 	return raw.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "item";
 }
+function createIdAllocator() {
+	const used = /* @__PURE__ */ new Set();
+	return (preferred) => {
+		if (!used.has(preferred)) {
+			used.add(preferred);
+			return preferred;
+		}
+		let suffix = 2;
+		while (used.has(`${preferred}-${suffix}`)) suffix++;
+		const unique = `${preferred}-${suffix}`;
+		used.add(unique);
+		return unique;
+	};
+}
 function formatImageTag(image) {
 	if (typeof image !== "string" || !image.trim()) return "";
 	const cleaned = image.trim();
 	const slashIdx = cleaned.lastIndexOf("/");
 	return slashIdx >= 0 ? cleaned.slice(slashIdx + 1) : cleaned;
 }
-function formatPortSummary(ports) {
+function formatPortsSummary(ports) {
 	if (!Array.isArray(ports) || ports.length === 0) return "";
-	const first = ports[0];
-	if (typeof first === "string" || typeof first === "number") {
-		const str = String(first).split("/")[0];
+	const labels = [];
+	for (const entry of ports.slice(0, 3)) if (typeof entry === "string" || typeof entry === "number") {
+		const str = String(entry).split("/")[0];
 		const hostPort = str.includes(":") ? str.split(":")[0] : str;
-		return hostPort ? `:${hostPort}` : "";
+		if (hostPort) labels.push(`:${hostPort}`);
+	} else if (isRecord(entry)) {
+		const pub = entry.published ?? entry.target;
+		if (pub !== void 0) labels.push(`:${String(pub)}`);
 	}
-	if (isRecord(first)) {
-		const pub = first.published ?? first.target;
-		if (pub !== void 0) return `:${String(pub)}`;
-	}
-	return "";
+	if (labels.length === 0) return "";
+	const extra = ports.length > 3 ? ` +${ports.length - 3}` : "";
+	return `${labels.join(",")}${extra}`;
 }
-function truncateSublabel(text, maxLen = 26) {
+function extractComposeEnvServiceRefs(rawEnv, knownServices, selfName) {
+	const values = [];
+	if (Array.isArray(rawEnv)) {
+		for (const item of rawEnv) if (typeof item === "string") values.push(item);
+	} else if (isRecord(rawEnv)) {
+		for (const v of Object.values(rawEnv)) if (typeof v === "string") values.push(v);
+	}
+	const refs = /* @__PURE__ */ new Set();
+	const urlRe = /(?:postgres(?:ql)?|mysql|mariadb|redis(?:s)?|mongodb(?:\+srv)?|amqps?|http|https):\/\/(?:[^/@\s]+@)?([a-zA-Z0-9._-]+)(?:[:/]|$)/gi;
+	for (const val of values) {
+		let match;
+		urlRe.lastIndex = 0;
+		while ((match = urlRe.exec(val)) !== null) {
+			const host = match[1];
+			if (host && host !== selfName && knownServices.has(host)) refs.add(host);
+		}
+	}
+	return [...refs];
+}
+function truncateSublabel(text, maxLen = 36) {
 	if (text.length <= maxLen) return text;
 	return `${text.slice(0, maxLen - 1)}…`;
 }
@@ -12843,6 +12999,8 @@ function importDockerCompose(composeDoc, options, warnings) {
 		error: "Docker Compose tidak memiliki blok \"services\" yang valid."
 	};
 	let seed = 1001;
+	const allocGroupId = createIdAllocator();
+	const allocNodeId = createIdAllocator();
 	const serviceEntries = Object.entries(rawServices).filter(([, v]) => isRecord(v));
 	const rawNetworks = isRecord(composeDoc.networks) ? composeDoc.networks : {};
 	const rawTopVolumes = isRecord(composeDoc.volumes) ? composeDoc.volumes : {};
@@ -12872,7 +13030,7 @@ function importDockerCompose(composeDoc, options, warnings) {
 		if (members.length === 0) continue;
 		const netCfg = rawNetworks[netName];
 		const isInternal = isRecord(netCfg) && Boolean(netCfg.internal);
-		const gid = `grp-net-${sanitizeId(netName)}`;
+		const gid = allocGroupId(`grp-net-${sanitizeId(netName)}`);
 		networkGroupId.set(netName, gid);
 		groups.push({
 			id: gid,
@@ -12898,9 +13056,17 @@ function importDockerCompose(composeDoc, options, warnings) {
 		const imageStr = typeof svcRaw.image === "string" ? svcRaw.image : "";
 		const buildStr = svcRaw.build ? "build" : "";
 		const cls = classifyComposeService(svcName, imageStr);
-		const portBadge = formatPortSummary(svcRaw.ports);
-		const sublabel = [formatImageTag(imageStr) || buildStr, portBadge].filter(Boolean).join(" · ") || "Docker Service";
-		const nid = `node-${sanitizeId(svcName)}`;
+		const portBadge = formatPortsSummary(svcRaw.ports);
+		const imgBadge = formatImageTag(imageStr) || buildStr;
+		const allNets = parseComposeNetworksForService(svcRaw.networks);
+		const sublabel = [
+			imgBadge,
+			portBadge,
+			allNets.length > 1 ? `+${allNets.length - 1} net` : ""
+		].filter(Boolean).join(" · ") || "Docker Service";
+		const deployCfg = isRecord(svcRaw.deploy) ? svcRaw.deploy : void 0;
+		const replicas = deployCfg && typeof deployCfg.replicas === "number" ? normalizeStackCount(deployCfg.replicas) : 1;
+		const nid = allocNodeId(`node-${sanitizeId(svcName)}`);
 		const primaryNet = servicePrimaryNetwork.get(svcName);
 		const parentId = primaryNet ? networkGroupId.get(primaryNet) : void 0;
 		serviceNodeId.set(svcName, nid);
@@ -12911,6 +13077,7 @@ function importDockerCompose(composeDoc, options, warnings) {
 			label: svcName,
 			sublabel,
 			seed: seed++,
+			stackCount: replicas > 1 ? replicas : void 0,
 			parentId,
 			iconKeyOverride: cls.iconKey,
 			colorThemeOverride: cls.colorTheme
@@ -12956,7 +13123,7 @@ function importDockerCompose(composeDoc, options, warnings) {
 	};
 	for (const [volName, users] of volumeRefs.entries()) {
 		if (users.length === 0) continue;
-		const volId = `node-vol-${sanitizeId(volName)}`;
+		const volId = allocNodeId(`node-vol-${sanitizeId(volName)}`);
 		const firstUserNet = servicePrimaryNetwork.get(users[0]);
 		const sameNet = firstUserNet && users.every((u) => servicePrimaryNetwork.get(u) === firstUserNet);
 		nodes.push(makeCatalogNode({
@@ -12973,13 +13140,19 @@ function importDockerCompose(composeDoc, options, warnings) {
 			if (uid) addEdge(uid, volId, "Mount", "dashed", "amber");
 		}
 	}
+	const knownComposeServices = new Set(serviceEntries.map(([name]) => name));
 	for (const [svcName, svcRaw] of serviceEntries) {
 		if (!isRecord(svcRaw)) continue;
 		const srcId = serviceNodeId.get(svcName);
 		if (!srcId) continue;
 		const deps = parseComposeDependsOn(svcRaw.depends_on);
 		const links = Array.isArray(svcRaw.links) ? svcRaw.links.filter((l) => typeof l === "string").map((l) => l.split(":")[0].trim()) : [];
-		for (const targetName of [...deps, ...links]) {
+		const envRefs = extractComposeEnvServiceRefs(svcRaw.environment, knownComposeServices, svcName);
+		for (const targetName of [
+			...deps,
+			...links,
+			...envRefs
+		]) {
 			const tgtId = serviceNodeId.get(targetName);
 			if (!tgtId) {
 				warnings.push(`Service "${svcName}" references unknown dependency "${targetName}".`);
@@ -12990,7 +13163,7 @@ function importDockerCompose(composeDoc, options, warnings) {
 		}
 	}
 	if (exposedServices.length > 0) {
-		const clientId = "node-client";
+		const clientId = allocNodeId("node-client");
 		nodes.unshift(makeCatalogNode({
 			id: clientId,
 			catalogId: "client",
@@ -13062,12 +13235,14 @@ function extractWorkloadMeta(res) {
 	const podSpec = template && isRecord(template.spec) ? template.spec : void 0;
 	const containers = [...extractContainerList(podSpec?.initContainers, true), ...extractContainerList(podSpec?.containers, false)];
 	const firstImg = containers.find((c) => !c.isInit)?.image ?? containers[0]?.image ?? "";
+	const replicas = normalizeStackCount(typeof spec?.replicas === "number" ? spec.replicas : void 0);
+	const cronSchedule = res.kind === "CronJob" && typeof spec?.schedule === "string" && spec.schedule.trim() ? spec.schedule.trim() : "";
 	return {
 		podSpec,
 		podLabels: tplLabels,
-		replicas: normalizeStackCount(typeof spec?.replicas === "number" ? spec.replicas : void 0),
+		replicas,
 		containers,
-		sublabel: firstImg || res.kind
+		sublabel: cronSchedule ? `${cronSchedule} · ${firstImg || "CronJob"}` : firstImg || res.kind
 	};
 }
 function importKubernetesYaml(docs, options, warnings) {
@@ -13094,13 +13269,15 @@ function importKubernetesYaml(docs, options, warnings) {
 		error: "Tidak ditemukan resource Kubernetes dengan metadata.name yang valid."
 	};
 	let seed = 2001;
+	const allocGroupId = createIdAllocator();
+	const allocNodeId = createIdAllocator();
 	const namespaces = /* @__PURE__ */ new Set();
 	for (const r of resources) if (r.kind === "Namespace") namespaces.add(r.name);
 	else namespaces.add(r.namespace);
 	const groups = [];
 	const nsGroupId = /* @__PURE__ */ new Map();
 	for (const ns of namespaces) {
-		const gid = `grp-ns-${sanitizeId(ns)}`;
+		const gid = allocGroupId(`grp-ns-${sanitizeId(ns)}`);
 		nsGroupId.set(ns, gid);
 		groups.push({
 			id: gid,
@@ -13135,7 +13312,7 @@ function importKubernetesYaml(docs, options, warnings) {
 		if (r.kind === "Namespace") continue;
 		const parentId = nsGroupId.get(r.namespace);
 		if (r.kind === "Ingress") {
-			const nid = `node-ing-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`;
+			const nid = allocNodeId(`node-ing-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`);
 			const spec = isRecord(r.raw.spec) ? r.raw.spec : {};
 			const rules = Array.isArray(spec.rules) ? spec.rules : [];
 			const firstHost = isRecord(rules[0]) && typeof rules[0].host === "string" ? rules[0].host : "";
@@ -13156,7 +13333,7 @@ function importKubernetesYaml(docs, options, warnings) {
 				nodeId: nid
 			});
 		} else if (r.kind === "Service") {
-			const nid = `node-svc-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`;
+			const nid = allocNodeId(`node-svc-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`);
 			const spec = isRecord(r.raw.spec) ? r.raw.spec : {};
 			const svcType = typeof spec.type === "string" ? spec.type : "ClusterIP";
 			const ports = Array.isArray(spec.ports) ? spec.ports : [];
@@ -13180,7 +13357,7 @@ function importKubernetesYaml(docs, options, warnings) {
 		} else if (WORKLOAD_KINDS.has(r.kind)) {
 			const meta = extractWorkloadMeta(r);
 			if (meta.containers.length > 1) {
-				const podBoxId = `grp-pod-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`;
+				const podBoxId = allocGroupId(`grp-pod-${sanitizeId(r.namespace)}-${sanitizeId(r.kind)}-${sanitizeId(r.name)}`);
 				groups.push({
 					id: podBoxId,
 					kind: "k8s-pod-box",
@@ -13198,7 +13375,7 @@ function importKubernetesYaml(docs, options, warnings) {
 				});
 				meta.containers.forEach((c, idx) => {
 					nodes.push(makeCatalogNode({
-						id: `node-ctr-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}-${sanitizeId(c.name)}-${idx}`,
+						id: allocNodeId(`node-ctr-${sanitizeId(r.namespace)}-${sanitizeId(r.kind)}-${sanitizeId(r.name)}-${sanitizeId(c.name)}-${idx}`),
 						catalogId: "k8s-container",
 						label: c.name,
 						sublabel: c.isInit ? `init · ${c.image || "container"}` : c.image || "container",
@@ -13207,7 +13384,7 @@ function importKubernetesYaml(docs, options, warnings) {
 						colorThemeOverride: c.isInit ? "amber" : idx === 0 ? "sky" : "violet"
 					}));
 				});
-				resEndpoint.set(keyOf(r.namespace, "Workload", r.name), {
+				if (!resEndpoint.has(keyOf(r.namespace, "Workload", r.name))) resEndpoint.set(keyOf(r.namespace, "Workload", r.name), {
 					id: podBoxId,
 					kind: "group"
 				});
@@ -13223,9 +13400,11 @@ function importKubernetesYaml(docs, options, warnings) {
 					podLabels: meta.podLabels
 				});
 			} else {
-				const nid = `node-wl-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`;
+				const nid = allocNodeId(`node-wl-${sanitizeId(r.namespace)}-${sanitizeId(r.kind)}-${sanitizeId(r.name)}`);
 				const isDeploy = r.kind === "Deployment" || r.kind === "StatefulSet" || r.kind === "ReplicaSet";
-				resEndpoint.set(keyOf(r.namespace, "Workload", r.name), {
+				const imgCls = classifyComposeService(r.name, meta.sublabel);
+				const useDataCls = imgCls.catalogId === "database" || imgCls.catalogId === "cache" || imgCls.catalogId === "queue";
+				if (!resEndpoint.has(keyOf(r.namespace, "Workload", r.name))) resEndpoint.set(keyOf(r.namespace, "Workload", r.name), {
 					id: nid,
 					kind: "node"
 				});
@@ -13235,12 +13414,14 @@ function importKubernetesYaml(docs, options, warnings) {
 				});
 				nodes.push(makeCatalogNode({
 					id: nid,
-					catalogId: isDeploy ? "k8s-deployment" : "k8s-pod",
+					catalogId: useDataCls ? imgCls.catalogId : isDeploy ? "k8s-deployment" : "k8s-pod",
 					label: r.name,
 					sublabel: meta.sublabel,
 					seed: seed++,
 					stackCount: meta.replicas > 1 ? meta.replicas : void 0,
-					parentId
+					parentId,
+					iconKeyOverride: useDataCls ? imgCls.iconKey : void 0,
+					colorThemeOverride: useDataCls ? imgCls.colorTheme : void 0
 				}));
 				workloads.push({
 					...r,
@@ -13251,7 +13432,7 @@ function importKubernetesYaml(docs, options, warnings) {
 				});
 			}
 		} else if (r.kind === "HorizontalPodAutoscaler") {
-			const nid = `node-hpa-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`;
+			const nid = allocNodeId(`node-hpa-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`);
 			const spec = isRecord(r.raw.spec) ? r.raw.spec : {};
 			const minR = typeof spec.minReplicas === "number" ? spec.minReplicas : 1;
 			const maxR = typeof spec.maxReplicas === "number" ? spec.maxReplicas : void 0;
@@ -13268,7 +13449,7 @@ function importKubernetesYaml(docs, options, warnings) {
 				nodeId: nid
 			});
 		} else if (r.kind === "ConfigMap" || r.kind === "Secret") {
-			const nid = `node-cfg-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`;
+			const nid = allocNodeId(`node-${r.kind === "Secret" ? "secret" : "configmap"}-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`);
 			resEndpoint.set(keyOf(r.namespace, r.kind, r.name), {
 				id: nid,
 				kind: "node"
@@ -13282,7 +13463,7 @@ function importKubernetesYaml(docs, options, warnings) {
 				parentId
 			}));
 		} else if (r.kind === "PersistentVolumeClaim") {
-			const nid = `node-pvc-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`;
+			const nid = allocNodeId(`node-pvc-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`);
 			const spec = isRecord(r.raw.spec) ? r.raw.spec : {};
 			const resReq = isRecord(spec.resources) && isRecord(spec.resources.requests) ? spec.resources.requests : {};
 			const storageSize = typeof resReq.storage === "string" ? resReq.storage : "";
@@ -13425,7 +13606,7 @@ function importKubernetesYaml(docs, options, warnings) {
 		return spec.type === "LoadBalancer" || spec.type === "NodePort";
 	});
 	if (ingresses.length > 0 || publicServices.length > 0) {
-		const clientId = "node-client";
+		const clientId = allocNodeId("node-client");
 		nodes.unshift(makeCatalogNode({
 			id: clientId,
 			catalogId: "client",
@@ -13644,25 +13825,30 @@ function readInputBuffer(inputPath) {
 function readInputText(inputPath) {
 	return readInputBuffer(inputPath).toString("utf8");
 }
-function isImageDiagramInput(inputPath) {
-	const lower = inputPath.toLowerCase();
-	return lower.endsWith(".svg") || lower.endsWith(".png");
-}
 function readDiagramInputText(inputPath) {
 	const buf = readInputBuffer(inputPath);
 	const bytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
 	if (isValidPng(bytes)) {
 		const extracted = extractJsonFromPng(bytes);
 		if (!extracted) fail(`PNG "${inputPath}" does not contain embedded InfraSketch metadata.`);
-		return extracted;
+		return {
+			text: extracted,
+			isImage: true
+		};
 	}
 	const raw = buf.toString("utf8");
 	if (raw.trimStart().startsWith("<svg") || raw.includes("id=\"infrasketch-document\"")) {
 		const extracted = extractDiagramJsonFromSvg(raw);
 		if (!extracted) fail(`SVG "${inputPath}" does not contain embedded InfraSketch metadata.`);
-		return extracted;
+		return {
+			text: extracted,
+			isImage: true
+		};
 	}
-	return raw;
+	return {
+		text: raw,
+		isImage: false
+	};
 }
 function parseDirectionFlag(flags) {
 	const raw = (getStringFlag(flags, "--direction") ?? "LR").toUpperCase();
@@ -13811,14 +13997,14 @@ function handleValidate(positional, flags) {
 	const strict = hasFlag(flags, "--strict");
 	const fix = hasFlag(flags, "--fix");
 	const outPath = getStringFlag(flags, "-o", "--out", "--output");
-	if (fix && !outPath && inputPath !== "-" && isImageDiagramInput(inputPath)) fail("Pass -o <output.json> when using --fix on .svg or .png inputs so the image file is not overwritten with JSON.");
-	let raw;
+	let loaded;
 	try {
-		raw = readDiagramInputText(inputPath);
+		loaded = readDiagramInputText(inputPath);
 	} catch (err) {
 		fail(`Cannot read "${inputPath}": ${err instanceof Error ? err.message : String(err)}`);
 	}
-	const result = validateDiagramJson(raw, { autoFixContainment: fix });
+	if (fix && !outPath && inputPath !== "-" && loaded.isImage) fail("Pass -o <output.json> when using --fix on .svg or .png inputs so the image file is not overwritten with JSON.");
+	const result = validateDiagramJson(loaded.text, { autoFixContainment: fix });
 	let writtenTo;
 	if (fix && result.ok && result.normalizedDoc) {
 		const target = outPath ?? (inputPath !== "-" ? inputPath : void 0);
@@ -13847,7 +14033,7 @@ function handleRender(positional, flags) {
 	if (!Number.isFinite(padding) || padding < 0) fail(`Invalid --padding "${String(padArg)}". Expected a non-negative number.`);
 	let raw;
 	try {
-		raw = readDiagramInputText(inputPath);
+		raw = readDiagramInputText(inputPath).text;
 	} catch (err) {
 		fail(`Cannot read "${inputPath}": ${err instanceof Error ? err.message : String(err)}`);
 	}
@@ -13962,7 +14148,7 @@ function handleInspect(positional, flags) {
 	if (!inputPath) fail("Usage: infrasketch inspect <input.json|input.svg|input.png|-> [--json]");
 	let raw;
 	try {
-		raw = readDiagramInputText(inputPath);
+		raw = readDiagramInputText(inputPath).text;
 	} catch (err) {
 		fail(`Cannot read "${inputPath}": ${err instanceof Error ? err.message : String(err)}`);
 	}
@@ -14016,7 +14202,7 @@ function handleLayout(positional, flags) {
 	const outPath = getStringFlag(flags, "-o", "--out", "--output");
 	let raw;
 	try {
-		raw = readDiagramInputText(inputPath);
+		raw = readDiagramInputText(inputPath).text;
 	} catch (err) {
 		fail(`Cannot read "${inputPath}": ${err instanceof Error ? err.message : String(err)}`);
 	}

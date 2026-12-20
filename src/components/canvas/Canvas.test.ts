@@ -684,3 +684,218 @@ describe('Canvas smooth & responsive trackpad / touch / wheel zoom', () => {
     );
   });
 });
+
+describe('Canvas bug fix regressions', () => {
+  it('does not hijack Space on focused buttons or while a modal is open', async () => {
+    const { container, rerender } = render(Canvas, { props: makeCanvasProps() });
+    const resetBtn = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Reset'
+    ) as HTMLButtonElement;
+
+    const btnSpace = new KeyboardEvent('keydown', { code: 'Space', bubbles: true, cancelable: true });
+    await act(() => {
+      resetBtn.dispatchEvent(btnSpace);
+    });
+    expect(btnSpace.defaultPrevented).toBe(false);
+
+    await rerender({ ...makeCanvasProps(), modalOpen: true });
+    const modalSpace = new KeyboardEvent('keydown', { code: 'Space', bubbles: true, cancelable: true });
+    await act(() => {
+      window.dispatchEvent(modalSpace);
+    });
+    expect(modalSpace.defaultPrevented).toBe(false);
+  });
+
+  it('stops Escape propagation when canceling inline edit or reset dialog so selection stays intact', async () => {
+    const props = makeCanvasProps(makeDoc(true));
+    const { container } = render(Canvas, {
+      props: {
+        ...props,
+        inlineEditRequest: { kind: 'node', id: 'node-1', nonce: 99 },
+      },
+    });
+    expect(container.querySelector('input[type="text"]')).not.toBeNull();
+
+    const bubbleSpy = vi.fn();
+    window.addEventListener('keydown', bubbleSpy);
+    try {
+      await act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      });
+      expect(container.querySelector('input[type="text"]')).toBeNull();
+      expect(bubbleSpy).not.toHaveBeenCalled();
+
+      // Second Escape (nothing active) propagates normally to clear selection / exit tool mode
+      await act(() => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      });
+      expect(bubbleSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener('keydown', bubbleSpy);
+    }
+  });
+
+  it('uses effective collapsed group bounds when connecting in connect mode', async () => {
+    const doc = makeDoc(true);
+    doc.groups = [
+      {
+        id: 'grp-col',
+        kind: 'vpc',
+        label: 'Collapsed VPC',
+        meta: '10.0.0.0/16',
+        x: 300,
+        y: 100,
+        width: 500,
+        height: 400,
+        colorTheme: 'indigo',
+        seed: 2,
+        collapsed: true,
+      },
+    ];
+    const props = { ...makeCanvasProps(doc), toolMode: 'connect' as const };
+    const { container } = render(Canvas, { props });
+    const canvasRoot = container.firstElementChild as HTMLDivElement;
+    canvasRoot.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, right: 1000, bottom: 700, width: 1000, height: 700 }) as DOMRect;
+
+    const grpText = Array.from(container.querySelectorAll('text')).find((t) =>
+      t.textContent?.includes('Collapsed VPC')
+    );
+    const grpHit = grpText?.closest('g[class]') as SVGGElement;
+    const nodeText = Array.from(container.querySelectorAll('text')).find((t) =>
+      t.textContent?.includes('EC2')
+    );
+    const nodeHit = nodeText?.closest('g[class]') as SVGGElement;
+
+    // Click near bottom edge of collapsed card (y=164 inside 68px height, well above raw bottom y=500)
+    await act(() => {
+      grpHit.dispatchEvent(
+        new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: 420, clientY: 164 })
+      );
+      nodeHit.dispatchEvent(
+        new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: 180, clientY: 135 })
+      );
+    });
+
+    expect(props.onCreateEdge).toHaveBeenCalledTimes(1);
+    expect(props.onCreateEdge.mock.calls[0][2]).toBe('bottom');
+  });
+
+  it('positions inline textarea using actual post-layout text coordinates in text mode', async () => {
+    const baseDoc = makeDoc(false);
+    const props = {
+      ...makeCanvasProps(baseDoc),
+      toolMode: 'text' as const,
+      onCreateTextAt: vi.fn(() => 'txt-auto'),
+    };
+    const { container, rerender } = render(Canvas, { props });
+    const canvasRoot = container.firstElementChild as HTMLDivElement;
+    canvasRoot.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, right: 1000, bottom: 700, width: 1000, height: 700 }) as DOMRect;
+    const svg = canvasRoot.querySelector('svg.w-full.h-full') as SVGSVGElement;
+
+    await act(() => {
+      svg.dispatchEvent(
+        new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: 120, clientY: 120 })
+      );
+    });
+    expect(props.onCreateTextAt).toHaveBeenCalledTimes(1);
+
+    // Simulate store relocating the newly created note via auto-stack layout to (320, 220)
+    const updatedDoc: DiagramDocument = {
+      ...baseDoc,
+      texts: [
+        {
+          id: 'txt-auto',
+          text: 'Catatan baru',
+          variant: 'note',
+          x: 320,
+          y: 220,
+          width: 180,
+          height: 72,
+          colorTheme: 'amber',
+          seed: 7,
+        },
+      ],
+    };
+    await rerender({ ...props, doc: updatedDoc });
+
+    const textarea = container.querySelector('textarea') as HTMLTextAreaElement | null;
+    expect(textarea).not.toBeNull();
+    expect(textarea?.style.left).toBe('326px');
+    expect(textarea?.style.top).toBe('226px');
+  });
+
+  it('calls onCommitResize with element metadata after finishing a resize drag', async () => {
+    const onCommitResize = vi.fn();
+    const doc = makeDoc(true);
+    const props = {
+      ...makeCanvasProps(doc),
+      selection: [{ kind: 'node' as const, id: 'node-1' }],
+      onCommitResize,
+    };
+    const { container } = render(Canvas, { props });
+    const canvasRoot = container.firstElementChild as HTMLDivElement;
+    canvasRoot.getBoundingClientRect = () =>
+      ({ left: 0, top: 0, right: 1000, bottom: 700, width: 1000, height: 700 }) as DOMRect;
+
+    const nwseHandles = container.querySelectorAll('rect[style*="nwse-resize"]');
+    const seHandle = (nwseHandles[nwseHandles.length - 1] ?? null) as SVGRectElement | null;
+    expect(seHandle).not.toBeNull();
+
+    await act(() => {
+      seHandle!.dispatchEvent(
+        new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 1, clientX: 270, clientY: 170 })
+      );
+      canvasRoot.dispatchEvent(
+        new PointerEvent('pointermove', { bubbles: true, pointerId: 1, clientX: 310, clientY: 190 })
+      );
+      canvasRoot.dispatchEvent(
+        new PointerEvent('pointerup', { bubbles: true, pointerId: 1, clientX: 310, clientY: 190 })
+      );
+    });
+
+    expect(onCommitResize).toHaveBeenCalledTimes(1);
+    expect(onCommitResize.mock.calls[0][1]).toBe('node');
+    expect(onCommitResize.mock.calls[0][2]).toBe('node-1');
+  });
+
+  it('opens Auto-Layout popover from toolbar and skips inline edit on locked nodes', async () => {
+    const onAutoLayout = vi.fn();
+    const doc = makeDoc(true);
+    doc.nodes[0].locked = true;
+    const { container } = render(Canvas, {
+      props: {
+        ...makeCanvasProps(doc),
+        onAutoLayout,
+      },
+    });
+
+    // Double-click locked node must not open inline editor
+    const nodeText = Array.from(container.querySelectorAll('text')).find((t) =>
+      t.textContent?.includes('EC2')
+    );
+    const nodeHit = nodeText?.closest('g[class]') as SVGGElement;
+    await act(() => {
+      nodeHit.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
+    expect(container.querySelector('input[type="text"]')).toBeNull();
+
+    // Open Rapikan popover and trigger TB layout
+    const layoutBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Rapikan')
+    ) as HTMLButtonElement | undefined;
+    expect(layoutBtn).toBeDefined();
+    await act(() => {
+      layoutBtn?.click();
+    });
+    const tbBtn = Array.from(container.querySelectorAll('[role="menuitem"]')).find((b) =>
+      b.textContent?.includes('Atas → Bawah')
+    ) as HTMLButtonElement | undefined;
+    expect(tbBtn).toBeDefined();
+    await act(() => {
+      tbBtn?.click();
+    });
+    expect(onAutoLayout).toHaveBeenCalledWith('TB');
+  });
+});

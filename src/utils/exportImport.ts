@@ -23,7 +23,21 @@ import {
   getStackBadgeLayout,
   getStackLayerOffsets,
   GROUP_HEADER_LAYOUT,
+  wrapSketchTextLines,
 } from './roughSvg';
+
+export const MAX_CANVAS_DIMENSION = 16384;
+export const MAX_CANVAS_AREA = 67_108_864; // ~67M px safeguard across desktop/mobile browsers
+
+export function exceedsCanvasLimits(width: number, height: number, scale: number): boolean {
+  const pw = Math.ceil(width) * scale;
+  const ph = Math.ceil(height) * scale;
+  return pw > MAX_CANVAS_DIMENSION || ph > MAX_CANVAS_DIMENSION || pw * ph > MAX_CANVAS_AREA;
+}
+
+function scheduleRevokeUrl(url: string): void {
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 export {
   buildDiagramSvgString,
@@ -48,7 +62,7 @@ export function exportDiagramToJson(doc: DiagramDocument): void {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  scheduleRevokeUrl(url);
 }
 
 function drawTruncatedText(
@@ -115,6 +129,9 @@ export async function renderDiagramToCanvas(
   const padding = options.padding;
   const logicalWidth = Math.ceil(bounds.width + padding * 2);
   const logicalHeight = Math.ceil(bounds.height + padding * 2);
+  if (exceedsCanvasLimits(logicalWidth, logicalHeight, options.scale)) {
+    return null;
+  }
 
   const canvas = document.createElement('canvas');
   canvas.width = logicalWidth * options.scale;
@@ -416,17 +433,20 @@ export async function renderDiagramToCanvas(
     }
 
     ctx.save();
+    ctx.beginPath();
+    ctx.rect(item.x + 4, item.y + 4, Math.max(20, item.width - 8), Math.max(20, item.height - 8));
+    ctx.clip();
     ctx.font = '400 13px "Architects Daughter", cursive, sans-serif';
     ctx.fillStyle = item.variant === 'note' ? '#0f172a' : theme.stroke;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
-    const lines = item.text.split('\n');
     const padX = item.variant === 'note' ? 12 : 4;
     const padY = item.variant === 'note' ? 10 : 4;
+    const lines = wrapSketchTextLines(item.text, Math.max(24, item.width - padX * 2));
     lines.forEach((line, idx) => {
       const ly = item.y + padY + idx * 18;
-      if (ly + 16 <= item.y + item.height) {
-        drawTruncatedText(ctx, line, item.x + padX, ly, item.width - padX * 2);
+      if (ly <= item.y + item.height - 4) {
+        ctx.fillText(line || ' ', item.x + padX, ly);
       }
     });
     ctx.restore();
@@ -475,7 +495,7 @@ export async function downloadDiagramAsPng(
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-      URL.revokeObjectURL(url);
+      scheduleRevokeUrl(url);
       resolve(true);
     }, 'image/png');
   });
@@ -586,6 +606,6 @@ export async function downloadDiagramAsSvg(
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  scheduleRevokeUrl(url);
   return true;
 }

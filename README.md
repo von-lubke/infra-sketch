@@ -193,6 +193,8 @@ File `*.infrasketch.json` yang dihasilkan oleh AI agent juga dapat langsung dibu
 | `]` / `[` | Bawa ke depan / kirim ke belakang (`Shift` = paling depan/belakang) |
 | `Ctrl + L` | Kunci / buka kunci posisi |
 | `Ctrl + Z` / `Ctrl + Y` | Undo / Redo |
+| `Ctrl + K` | Buka Command Palette (cari & aksi cepat) |
+| `Ctrl + S` | Unduh cadangan JSON |
 | `Ctrl + = / - / 0` | Zoom in, zoom out, reset `100%` |
 | `?` | Buka dialog bantuan pintasan |
 | `Delete` / `Backspace` / `Esc` | Hapus elemen terpilih / batalkan aksi |
@@ -227,21 +229,29 @@ infra-sketch/
     ├── types/diagram.ts           # Definisi tipe Node, Group, Text, Edge, Selection, & Export
     ├── stores/
     │   ├── history.ts             # Reducer history murni dengan coalescing & deteksi no-op
+    │   ├── libraryStorage.ts      # Penyimpanan multi-dokumen IndexedDB + recovery draft
+    │   ├── stencilStorage.ts      # Penyimpanan & import/export Stensil lokal
+    │   ├── theme.ts               # State & persistensi Mode Terang / Gelap
     │   └── editor.svelte.ts       # Store Svelte 5 Runes ($state.raw dokumen, clipboard, aksi editor)
     ├── data/
     │   ├── catalog.ts             # 7 tema warna, path ikon vektor, 8 container, & 52 komponen
-    │   └── templates.ts           # 6 template arsitektur siap pakai
+    │   └── templates.ts           # 5 template arsitektur siap pakai
     ├── components/
-    │   ├── Header.svelte          # Header 3-zona dengan dropdown template di atas kanvas
-    │   ├── CatalogSidebar.svelte  # Sidebar katalog collapsible dengan tab provider 1-baris geser & pencarian
-    │   ├── InspectorPanel.svelte  # Panel properti tunggal & multi-select + pemilih ikon
-    │   ├── ExportModal.svelte     # Modal export PNG, SVG, & salin ke clipboard
-    │   ├── ContextMenu.svelte     # Menu konteks klik kanan
+    │   ├── Header.svelte          # Header 2-zona dengan breadcrumb diagram & template
+    │   ├── CatalogSidebar.svelte  # Sidebar katalog collapsible dengan tab Katalog/Layers/Stensil
+    │   ├── LayersPanel.svelte     # Pohon layer hierarki, drag-reparent, dan daftar konektor
+    │   ├── StencilPanel.svelte    # Stensil kustom tersimpan + import/export JSON
+    │   ├── InspectorPanel.svelte  # Panel properti tunggal & multi-select (X/Y/W/H, anchor, edge bulk)
+    │   ├── CommandPaletteModal.svelte # Command palette (`Ctrl+K`) untuk pencarian & aksi cepat
+    │   ├── DiagramLibraryDrawer.svelte # Drawer kelola banyak diagram lokal
+    │   ├── YamlImportModal.svelte # Modal paste Docker Compose / Kubernetes YAML
+    │   ├── ExportModal.svelte     # Modal export PNG, SVG, JSON & salin ke clipboard
+    │   ├── ContextMenu.svelte     # Menu konteks klik kanan + Auto-Layout
     │   ├── ShortcutHelpModal.svelte # Modal daftar pintasan (`?`)
     │   ├── InfraIcon.svelte       # Renderer ikon vektor SVG
     │   └── canvas/
     │       ├── Canvas.svelte      # Kanvas SVG interaktif, marquee, Ctrl+Drag, & inline edit
-    │       ├── CanvasToolbar.svelte # Toolbar floating & konfirmasi reset kanvas
+    │       ├── CanvasToolbar.svelte # Toolbar floating, popover Auto-Layout, & konfirmasi reset
     │       ├── ViewportControls.svelte # Kontrol zoom, fit-to-view, & snap grid
     │       ├── SketchNodeItem.svelte   # Renderer SVG komponen cloud
     │       ├── SketchGroupItem.svelte  # Renderer SVG container VPC/Subnet/Cluster
@@ -249,10 +259,15 @@ infra-sketch/
     │       ├── SketchTextItem.svelte   # Renderer SVG sticky note & teks bebas
     │       └── canvasTypes.ts     # State drag, tipe resize, & helper geometri kanvas
     ├── utils/
-    │   ├── domActions.ts          # Svelte actions (focusOnMount & nonPassiveWheel)
-    │   ├── roughSvg.ts            # Generator path sketsa RoughJS
+    │   ├── alignment.ts           # Smart alignment guides (edge/center snap)
+    │   ├── autoLayout.ts          # Hierarchical DAG auto-layout container-aware (LR/TB)
+    │   ├── domActions.ts          # Svelte actions (focusOnMount, nonPassiveWheel, pinch gesture)
+    │   ├── groupLayout.ts         # Auto-stack (vstack/hstack/grid) & collapse visibility
+    │   ├── iacImport.ts           # Parser Docker Compose & Kubernetes YAML multi-dokumen
+    │   ├── pngMetadata.ts         # Encoder/decoder chunk PNG iTXt untuk metadata editable
+    │   ├── roughSvg.ts            # Generator path sketsa RoughJS & wrap teks bersama
     │   ├── geometry.ts            # Anchor port, Bezier, orthogonal routing, bounds, & containment
-    │   ├── diagramOps.ts          # Kloning, clipboard, nudge, z-order, & gaya
+    │   ├── diagramOps.ts          # Kloning, clipboard, nudge, z-order, reparent, & gaya
     │   ├── diagramCodec.ts        # Validasi/migrasi JSON v1→v2 & builder SVG isomorfik
     │   ├── diagramValidation.ts   # Validasi skema v2, containment, & layout overlap untuk AI/CLI
     │   ├── fonts.ts               # Embed WOFF2 lokal untuk export SVG offline

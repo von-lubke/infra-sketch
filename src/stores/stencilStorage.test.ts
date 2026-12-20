@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ARCHITECTURE_TEMPLATES } from '../data/templates';
 import { buildClipboardEnvelope, pasteClipboardEnvelope } from '../utils/diagramOps';
-import { buildStencil, parseStencils } from './stencilStorage';
+import { buildStencil, parseImportedStencils, parseStencils, serializeStencils } from './stencilStorage';
 
 describe('stencil storage', () => {
   it('round-trips a nested K8s pod selection and re-inserts it with fresh ids', () => {
@@ -23,12 +23,27 @@ describe('stencil storage', () => {
     expect(nextDoc.nodes).toHaveLength(2);
     expect(nextDoc.groups[0].id).not.toBe('grp-order-pod');
     expect(nextDoc.nodes.every((n) => n.parentId === nextDoc.groups[0].id)).toBe(true);
-    expect(pastedSelection).toHaveLength(3);
+    expect(pastedSelection).toEqual([{ kind: 'group', id: nextDoc.groups[0].id }]);
   });
 
   it('ignores malformed storage payloads', () => {
     expect(parseStencils(null)).toEqual([]);
     expect(parseStencils('not json')).toEqual([]);
     expect(parseStencils('[{"id":1}]')).toEqual([]);
+  });
+
+  it('round-trips stencils via JSON export/import helpers and rejects invalid payloads', () => {
+    const doc = ARCHITECTURE_TEMPLATES[0].build();
+    const env = buildClipboardEnvelope(doc, [{ kind: 'node', id: 'node-client' }])!;
+    const s = buildStencil('Client Entry', env);
+    const json = serializeStencils([s]);
+    const imported = parseImportedStencils(json);
+    expect(imported.ok).toBe(true);
+    if (imported.ok) {
+      expect(imported.stencils).toHaveLength(1);
+      expect(imported.stencils[0].name).toBe('Client Entry');
+    }
+    expect(parseImportedStencils('{bad').ok).toBe(false);
+    expect(parseImportedStencils('{"foo":1}').ok).toBe(false);
   });
 });

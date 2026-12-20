@@ -1,4 +1,4 @@
-import { COLOR_THEMES, GROUP_STYLE_MAP, ICON_PATHS } from '../data/catalog';
+import { COLOR_THEMES, DEFAULT_NODE_WIDTH, GROUP_STYLE_MAP, ICON_PATHS } from '../data/catalog';
 import type {
   AnchorSide,
   ArrowHeadMode,
@@ -20,6 +20,7 @@ import { sortGroupsRespectingNesting } from './diagramOps';
 import {
   computeDiagramBounds,
   computeEdgeGeometry,
+  getGroupDescendantIds,
   inferContainment,
   randomSeed,
 } from './geometry';
@@ -33,6 +34,7 @@ import {
   getStackBadgeLayout,
   GROUP_HEADER_LAYOUT,
   normalizeStackCount,
+  wrapSketchTextLines,
 } from './roughSvg';
 
 export { VALID_GROUP_LAYOUTS };
@@ -237,7 +239,7 @@ export function parseAndValidateDiagramJson(
         iconKey: typeof n.iconKey === 'string' && ICON_PATHS[n.iconKey] ? n.iconKey : 'server',
         x: typeof n.x === 'number' && Number.isFinite(n.x) ? n.x : 120 + idx * 40,
         y: typeof n.y === 'number' && Number.isFinite(n.y) ? n.y : 120 + idx * 30,
-        width: typeof n.width === 'number' && Number.isFinite(n.width) && n.width >= 110 ? n.width : 168,
+        width: typeof n.width === 'number' && Number.isFinite(n.width) && n.width >= 110 ? n.width : DEFAULT_NODE_WIDTH,
         height: typeof n.height === 'number' && Number.isFinite(n.height) && n.height >= 60 ? n.height : 76,
         colorTheme: VALID_THEMES.has(n.colorTheme as ColorTheme) ? (n.colorTheme as ColorTheme) : 'slate',
         seed: typeof n.seed === 'number' && Number.isFinite(n.seed) ? n.seed : randomSeed(),
@@ -343,15 +345,47 @@ export function getExportElements(doc: DiagramDocument, selection?: Selection, s
   if (!selectionOnly || !selection || selection.length === 0) {
     return doc;
   }
-  const selSet = new Set(selection.map((s) => `${s.kind}:${s.id}`));
-  const groups = doc.groups.filter((g) => selSet.has(`group:${g.id}`));
-  const nodes = doc.nodes.filter((n) => selSet.has(`node:${n.id}`));
-  const texts = doc.texts.filter((t) => selSet.has(`text:${t.id}`));
+
+  const selectedGroupIds = selection.filter((s) => s.kind === 'group').map((s) => s.id);
+  const descendants = getGroupDescendantIds(doc, selectedGroupIds);
+
+  const groupIds = new Set<string>([...selectedGroupIds, ...descendants.groupIds]);
+  const nodeIds = new Set<string>([
+    ...selection.filter((s) => s.kind === 'node').map((s) => s.id),
+    ...descendants.nodeIds,
+  ]);
+  const textIds = new Set<string>([
+    ...selection.filter((s) => s.kind === 'text').map((s) => s.id),
+    ...descendants.textIds,
+  ]);
+  const selectedEdgeIds = new Set(selection.filter((s) => s.kind === 'edge').map((s) => s.id));
+
+  // If the user selected only edges (no shapes), pull in their endpoints so the export stays valid
+  if (groupIds.size === 0 && nodeIds.size === 0 && textIds.size === 0 && selectedEdgeIds.size > 0) {
+    for (const edge of doc.edges) {
+      if (!selectedEdgeIds.has(edge.id)) continue;
+      if ((edge.sourceKind ?? 'node') === 'group') groupIds.add(edge.sourceId);
+      else nodeIds.add(edge.sourceId);
+      if ((edge.targetKind ?? 'node') === 'group') groupIds.add(edge.targetId);
+      else nodeIds.add(edge.targetId);
+    }
+  }
+
+  const hasEndpoint = (id: string, kind: EndpointKind = 'node') =>
+    kind === 'group' ? groupIds.has(id) : nodeIds.has(id);
+
+  // Strip parentId references pointing outside the exported subset so embedded metadata has no dangling parents
+  const groups = doc.groups
+    .filter((g) => groupIds.has(g.id))
+    .map((g) => (g.parentId && !groupIds.has(g.parentId) ? { ...g, parentId: undefined } : g));
+  const nodes = doc.nodes
+    .filter((n) => nodeIds.has(n.id))
+    .map((n) => (n.parentId && !groupIds.has(n.parentId) ? { ...n, parentId: undefined } : n));
+  const texts = doc.texts
+    .filter((t) => textIds.has(t.id))
+    .map((t) => (t.parentId && !groupIds.has(t.parentId) ? { ...t, parentId: undefined } : t));
   const edges = doc.edges.filter(
-    (e) =>
-      selSet.has(`edge:${e.id}`) ||
-      (selSet.has(`${e.sourceKind ?? 'node'}:${e.sourceId}`) &&
-        selSet.has(`${e.targetKind ?? 'node'}:${e.targetId}`))
+    (e) => hasEndpoint(e.sourceId, e.sourceKind) && hasEndpoint(e.targetId, e.targetKind)
   );
   return { ...doc, groups, nodes, texts, edges };
 }
@@ -633,6 +667,7 @@ export function buildDiagramSvgString(
   // Layer 4: Texts / Sticky Notes
   for (const item of visible.visibleTexts) {
     const theme = COLOR_THEMES[item.colorTheme] ?? COLOR_THEMES.amber;
+    const textClipId = `svg-txt-clip-${escapeXml(item.id)}`;
     parts.push(`<g transform="translate(${item.x}, ${item.y})">`);
     if (item.variant === 'note') {
       const notePaths = generateNoteSketchPaths(item.width, item.height, theme.fill, theme.stroke, item.seed);
@@ -645,12 +680,17 @@ export function buildDiagramSvgString(
     const padX = item.variant === 'note' ? 12 : 4;
     const padY = item.variant === 'note' ? 10 : 4;
     const textColor = item.variant === 'note' ? '#0f172a' : theme.stroke;
-    const lines = item.text.split('\n');
+    const lines = wrapSketchTextLines(item.text, Math.max(24, item.width - padX * 2));
+    parts.push(
+      `<clipPath id="${textClipId}"><rect x="4" y="4" width="${Math.max(20, item.width - 8)}" height="${Math.max(20, item.height - 8)}"/></clipPath>`
+    );
+    parts.push(`<g clip-path="url(#${textClipId})">`);
     lines.forEach((line, idx) => {
       parts.push(
-        `<text x="${padX}" y="${padY + 12 + idx * 18}" fill="${textColor}" font-size="13" font-family="'Architects Daughter', cursive, sans-serif">${escapeXml(line)}</text>`
+        `<text x="${padX}" y="${padY + 12 + idx * 18}" fill="${textColor}" font-size="13" font-family="'Architects Daughter', cursive, sans-serif">${escapeXml(line || ' ')}</text>`
       );
     });
+    parts.push('</g>');
     parts.push('</g>');
   }
 

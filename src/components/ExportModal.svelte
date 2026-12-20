@@ -3,12 +3,14 @@
   import Download from '@lucide/svelte/icons/download';
   import FileBraces from '@lucide/svelte/icons/file-braces';
   import X from '@lucide/svelte/icons/x';
+  import type { ThemeMode } from '../stores/theme';
   import type { DiagramDocument, ExportOptions, Selection } from '../types/diagram';
   import {
     buildDiagramSvgString,
     copyDiagramPngToClipboard,
     downloadDiagramAsPng,
     downloadDiagramAsSvg,
+    exceedsCanvasLimits,
     renderDiagramToCanvas,
   } from '../utils/exportImport';
 
@@ -16,12 +18,13 @@
     open: boolean;
     doc: DiagramDocument;
     selection: Selection;
+    themeMode?: ThemeMode;
     onExportJson?: () => void;
     onClose: () => void;
     onNotify: (text: string, tone?: 'neutral' | 'error') => void;
   }
 
-  let { open, doc, selection, onExportJson, onClose, onNotify }: Props = $props();
+  let { open, doc, selection, themeMode = 'light', onExportJson, onClose, onNotify }: Props = $props();
 
   const EXPORT_FORMATS: Array<ExportOptions['format']> = ['png', 'svg'];
   const EXPORT_BACKGROUNDS: Array<ExportOptions['background']> = ['white', 'transparent'];
@@ -37,6 +40,7 @@
     embedDocument: true,
   });
   let previewUrl = $state<string | null>(null);
+  let previewError = $state<string | null>(null);
   let dimensions = $state<{ w: number; h: number } | null>(null);
   let isExporting = $state(false);
 
@@ -67,22 +71,49 @@
     const currentOpts = effectiveOptions;
 
     const generatePreview = async () => {
-      if (currentOpts.format === 'svg') {
-        const built = buildDiagramSvgString(currentDoc, currentOpts, currentSel);
-        if (cancelled || !built) return;
-        const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(built.svg)}`;
-        dimensions = { w: built.width, h: built.height };
-        previewUrl = url;
-        return;
-      }
+      previewError = null;
+      try {
+        if (currentOpts.format === 'svg') {
+          const built = buildDiagramSvgString(currentDoc, currentOpts, currentSel);
+          if (cancelled) return;
+          if (!built) {
+            previewUrl = null;
+            dimensions = null;
+            previewError = 'Tidak ada elemen yang dapat diekspor dari seleksi ini.';
+            return;
+          }
+          const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(built.svg)}`;
+          dimensions = { w: built.width, h: built.height };
+          previewUrl = url;
+          return;
+        }
 
-      const rendered = await renderDiagramToCanvas(currentDoc, currentOpts, currentSel);
-      if (cancelled || !rendered) return;
-      dimensions = {
-        w: rendered.width * currentOpts.scale,
-        h: rendered.height * currentOpts.scale,
-      };
-      previewUrl = rendered.canvas.toDataURL('image/png');
+        // Render thumbnail at scale 1 for snappy preview while displaying exact target output dimensions
+        const rendered = await renderDiagramToCanvas(
+          currentDoc,
+          { ...currentOpts, scale: 1 },
+          currentSel
+        );
+        if (cancelled) return;
+        if (!rendered) {
+          previewUrl = null;
+          dimensions = null;
+          previewError = 'Gagal membuat pratinjau PNG (seleksi kosong atau melebihi batas kanvas browser).';
+          return;
+        }
+        const outW = rendered.width * currentOpts.scale;
+        const outH = rendered.height * currentOpts.scale;
+        dimensions = { w: outW, h: outH };
+        if (exceedsCanvasLimits(rendered.width, rendered.height, currentOpts.scale)) {
+          previewError = `Output ${outW} × ${outH} px melebihi batas kanvas browser. Turunkan skala atau gunakan SVG.`;
+        }
+        previewUrl = rendered.canvas.toDataURL('image/png');
+      } catch {
+        if (cancelled) return;
+        previewUrl = null;
+        dimensions = null;
+        previewError = 'Gagal menyiapkan pratinjau ekspor.';
+      }
     };
 
     void generatePreview();
@@ -129,7 +160,12 @@
       if (e.target === e.currentTarget) onClose();
     }}
   >
-    <div class="bg-white border border-slate-200 rounded-2xl shadow-xl w-full max-w-2xl overflow-hidden flex flex-col">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Export Diagram"
+      class="bg-white border border-slate-200 rounded-2xl shadow-xl w-full max-w-2xl overflow-hidden flex flex-col"
+    >
       <!-- Header -->
       <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
         <div>
@@ -150,19 +186,28 @@
 
       <!-- Preview Stage -->
       <div
-        class="p-6 border-b border-slate-200 flex items-center justify-center min-h-[220px] max-h-[320px] overflow-hidden"
+        class="p-6 border-b border-slate-200 flex flex-col items-center justify-center gap-2 min-h-[220px] max-h-[320px] overflow-hidden"
         style={effectiveOptions.background === 'transparent'
-          ? 'background-color: #f1f5f9; background-image: linear-gradient(45deg, #e2e8f0 25%, transparent 25%), linear-gradient(-45deg, #e2e8f0 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #e2e8f0 75%), linear-gradient(-45deg, transparent 75%, #e2e8f0 75%); background-size: 16px 16px; background-position: 0 0, 0 8px, 8px -8px, -8px 0px;'
-          : 'background-color: #f8fafc;'}
+          ? themeMode === 'dark'
+            ? 'background-color: #1e293b; background-image: linear-gradient(45deg, #334155 25%, transparent 25%), linear-gradient(-45deg, #334155 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #334155 75%), linear-gradient(-45deg, transparent 75%, #334155 75%); background-size: 16px 16px; background-position: 0 0, 0 8px, 8px -8px, -8px 0px;'
+            : 'background-color: #f1f5f9; background-image: linear-gradient(45deg, #e2e8f0 25%, transparent 25%), linear-gradient(-45deg, #e2e8f0 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #e2e8f0 75%), linear-gradient(-45deg, transparent 75%, #e2e8f0 75%); background-size: 16px 16px; background-position: 0 0, 0 8px, 8px -8px, -8px 0px;'
+          : themeMode === 'dark'
+            ? 'background-color: #131924;'
+            : 'background-color: #f8fafc;'}
       >
         {#if previewUrl}
           <img
             src={previewUrl}
             alt={`Pratinjau ${effectiveOptions.format.toUpperCase()} ${doc.title}`}
-            class="max-h-[260px] max-w-full object-contain rounded-lg border border-slate-200 shadow-xs"
+            class="max-h-[240px] max-w-full object-contain rounded-lg border border-slate-200 shadow-xs"
           />
-        {:else}
+        {:else if !previewError}
           <div class="text-xs text-slate-500">Menyiapkan pratinjau...</div>
+        {/if}
+        {#if previewError}
+          <div class="px-3 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] text-rose-700 text-center">
+            {previewError}
+          </div>
         {/if}
       </div>
 
@@ -306,7 +351,7 @@
           <button
             type="button"
             onclick={handleCopyPng}
-            disabled={isExporting || !previewUrl}
+            disabled={isExporting || !previewUrl || Boolean(previewError)}
             class="flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
           >
             <Copy class="w-3.5 h-3.5" />
@@ -315,7 +360,7 @@
           <button
             type="button"
             onclick={handleDownload}
-            disabled={isExporting || !previewUrl}
+            disabled={isExporting || !previewUrl || (effectiveOptions.format === 'png' && Boolean(previewError))}
             class="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 rounded-lg transition-colors cursor-pointer"
           >
             <Download class="w-3.5 h-3.5" />

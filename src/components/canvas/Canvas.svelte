@@ -49,9 +49,9 @@
     type DragState,
     type DraftEdgeState,
     type InlineEditState,
-    isTypingInInput,
     type OriginItemSnapshot,
     type ResizeCorner,
+    shouldIgnoreSpacePan,
   } from './canvasTypes';
   import SketchEdgeItem from './SketchEdgeItem.svelte';
   import SketchGroupItem from './SketchGroupItem.svelte';
@@ -78,6 +78,11 @@
     onDropCatalogItem: (rawPayload: string, worldX: number, worldY: number) => void;
     onTransientDocument: (updater: (prev: DiagramDocument) => DiagramDocument) => void;
     onCommitDragMove: (beforeSnapshot: DiagramDocument, movedSelection: Selection) => void;
+    onCommitResize?: (
+      beforeSnapshot: DiagramDocument,
+      kind: 'node' | 'group' | 'text',
+      id: string
+    ) => void;
     onCommitDocument: (beforeSnapshot: DiagramDocument) => void;
     onRevertTransient: (beforeSnapshot: DiagramDocument) => void;
     onDuplicateForDrag: (
@@ -106,6 +111,7 @@
     ) => void;
     onDeleteSelected: () => void;
     onClearCanvas: () => void;
+    onAutoLayout?: (direction: 'LR' | 'TB') => void;
     onFitToView: () => void;
     onLoadStarterTemplate: (templateId: string) => void;
     onOpenShortcutHelp: () => void;
@@ -113,6 +119,7 @@
     inlineEditRequest?: { kind: SelectionKind; id: string; nonce: number } | null;
     onImportFile?: (file: File) => void;
     onContainerRef?: (el: HTMLDivElement | null) => void;
+    modalOpen?: boolean;
     themeMode?: ThemeMode;
   }
 
@@ -135,6 +142,7 @@
     onDropCatalogItem,
     onTransientDocument,
     onCommitDragMove,
+    onCommitResize,
     onCommitDocument,
     onRevertTransient,
     onDuplicateForDrag,
@@ -147,6 +155,7 @@
     onReconnectEdge,
     onDeleteSelected,
     onClearCanvas,
+    onAutoLayout,
     onFitToView,
     onLoadStarterTemplate,
     onOpenShortcutHelp,
@@ -154,6 +163,7 @@
     inlineEditRequest = null,
     onImportFile,
     onContainerRef,
+    modalOpen = false,
     themeMode = 'light',
   }: Props = $props();
 
@@ -202,6 +212,7 @@
   let marqueeBox = $state<{ x: number; y: number; width: number; height: number } | null>(null);
   let draftEdge = $state<DraftEdgeState | null>(null);
   let inlineEdit = $state<InlineEditState | null>(null);
+  let pendingTextInlineEditId = $state<string | null>(null);
   let activeGuides = $state<AlignmentGuide[]>([]);
 
   const isEmpty = $derived(
@@ -233,22 +244,66 @@
     };
   });
 
-  function handleWindowKeyDown(e: KeyboardEvent) {
-    if (e.ctrlKey || e.metaKey || e.altKey) copyModifierPressed = true;
-    if (e.code === 'Space' && !isTypingInInput(e.target)) {
-      e.preventDefault();
-      spacePressed = true;
+  function cancelActiveCanvasInteraction(): boolean {
+    let handled = false;
+    if (dragState?.beforeSnapshot) {
+      onRevertTransient(dragState.beforeSnapshot);
+      dragState = null;
+      handled = true;
+    } else if (dragState) {
+      dragState = null;
+      handled = true;
     }
-    if (e.key === 'Escape') {
-      if (dragState?.beforeSnapshot) {
-        onRevertTransient(dragState.beforeSnapshot);
-        dragState = null;
-      }
+    if (marqueeBox) {
       marqueeBox = null;
       activeGuides = [];
+      handled = true;
+    }
+    if (draftEdge) {
       draftEdge = null;
+      handled = true;
+    }
+    if (inlineEdit) {
       inlineEdit = null;
+      handled = true;
+    }
+    if (pendingTextInlineEditId) {
+      pendingTextInlineEditId = null;
+      handled = true;
+    }
+    if (confirmClearOpen) {
       confirmClearOpen = false;
+      handled = true;
+    }
+    return handled;
+  }
+
+  $effect(() => {
+    if (modalOpen) {
+      spacePressed = false;
+      copyModifierPressed = false;
+    }
+  });
+
+  // Intercept Escape in capture phase before App's global Escape clears selection / toolMode
+  $effect(() => {
+    const onEscapeCapture = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || modalOpen) return;
+      if (cancelActiveCanvasInteraction()) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    window.addEventListener('keydown', onEscapeCapture, true);
+    return () => window.removeEventListener('keydown', onEscapeCapture, true);
+  });
+
+  function handleWindowKeyDown(e: KeyboardEvent) {
+    if (modalOpen) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) copyModifierPressed = true;
+    if (e.code === 'Space' && !shouldIgnoreSpacePan(e.target)) {
+      e.preventDefault();
+      spacePressed = true;
     }
   }
 
@@ -599,7 +654,7 @@
     if (inlineEdit) commitInlineEdit();
     if (kind === 'node') {
       const n = doc.nodes.find((item) => item.id === id);
-      if (!n) return;
+      if (!n || n.locked) return;
       inlineEdit = {
         kind: 'node',
         id: n.id,
@@ -610,7 +665,7 @@
       };
     } else if (kind === 'group') {
       const g = doc.groups.find((item) => item.id === id);
-      if (!g) return;
+      if (!g || g.locked) return;
       inlineEdit = {
         kind: 'group',
         id: g.id,
@@ -621,7 +676,7 @@
       };
     } else if (kind === 'text') {
       const t = doc.texts.find((item) => item.id === id);
-      if (!t) return;
+      if (!t || t.locked) return;
       inlineEdit = {
         kind: 'text',
         id: t.id,
@@ -658,6 +713,14 @@
     startInlineEditForItem(req.kind, req.id);
   });
 
+  $effect(() => {
+    if (!pendingTextInlineEditId) return;
+    const created = doc.texts.find((item) => item.id === pendingTextInlineEditId);
+    if (!created) return;
+    pendingTextInlineEditId = null;
+    startInlineEditForItem('text', created.id);
+  });
+
   function beginCapture(el: Element, pointerId: number) {
     try {
       el.setPointerCapture(pointerId);
@@ -681,16 +744,7 @@
     if (toolMode === 'text' && e.button === 0 && !spacePressed) {
       e.preventDefault();
       const id = onCreateTextAt(world.x, world.y, 'note');
-      inlineEdit = {
-        kind: 'text',
-        id,
-        value: 'Catatan baru',
-        worldX: snapValue(world.x - 90, snapToGrid) + 8,
-        worldY: snapValue(world.y - 36, snapToGrid) + 8,
-        width: 164,
-        height: 56,
-        multiline: true,
-      };
+      pendingTextInlineEditId = id;
       return;
     }
 
@@ -748,7 +802,10 @@
 
     if (toolMode === 'connect') {
       if (kind === 'text') return;
-      const box = item as unknown as RectBox;
+      const box =
+        kind === 'group'
+          ? (visible.effectiveGroupBoxes.get(item.id) ?? (item as unknown as RectBox))
+          : (item as unknown as RectBox);
       const world = clientToWorld(e.clientX, e.clientY);
       if (!draftEdge) {
         const anchor = pickClosestAnchor(box, world);
@@ -1206,7 +1263,11 @@
     }
 
     if (drag.kind === 'resize' && drag.hasMoved && drag.beforeSnapshot) {
-      onCommitDocument(drag.beforeSnapshot);
+      if (onCommitResize && drag.resizeKind && drag.targetId) {
+        onCommitResize(drag.beforeSnapshot, drag.resizeKind, drag.targetId);
+      } else {
+        onCommitDocument(drag.beforeSnapshot);
+      }
       return;
     }
 
@@ -1416,6 +1477,7 @@
     onToggleConfirmClear={() => (confirmClearOpen = !confirmClearOpen)}
     onCloseConfirmClear={() => (confirmClearOpen = false)}
     {onClearCanvas}
+    {onAutoLayout}
     {onOpenShortcutHelp}
     onCommitInlineEdit={commitInlineEdit}
   />
@@ -1678,7 +1740,11 @@
               e.preventDefault();
               commitInlineEdit();
             }
-            if (e.key === 'Escape') inlineEdit = null;
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              inlineEdit = null;
+            }
           }}
           style={`left: ${Math.max(8, inlineEdit.worldX * viewport.zoom + viewport.panX)}px; top: ${Math.max(8, inlineEdit.worldY * viewport.zoom + viewport.panY)}px; width: ${Math.max(140, inlineEdit.width * viewport.zoom)}px; height: ${Math.max(54, (inlineEdit.height ?? 60) * viewport.zoom)}px; font-family: var(--font-sketch);`}
           class="absolute z-40 px-2 py-1.5 text-sm bg-white text-slate-900 border-2 border-indigo-500 rounded-md shadow-md outline-none resize-none"
@@ -1694,7 +1760,11 @@
           onblur={commitInlineEdit}
           onkeydown={(e) => {
             if (e.key === 'Enter') commitInlineEdit();
-            if (e.key === 'Escape') inlineEdit = null;
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              e.stopPropagation();
+              inlineEdit = null;
+            }
           }}
           style={`left: ${Math.max(8, inlineEdit.worldX * viewport.zoom + viewport.panX)}px; top: ${Math.max(8, inlineEdit.worldY * viewport.zoom + viewport.panY)}px; width: ${Math.max(120, inlineEdit.width * viewport.zoom)}px; font-family: var(--font-sketch);`}
           class="absolute z-40 px-2 py-1 text-sm bg-white text-slate-900 border-2 border-indigo-500 rounded-md shadow-md outline-none"

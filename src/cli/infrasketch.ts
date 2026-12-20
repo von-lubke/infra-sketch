@@ -103,12 +103,7 @@ function readInputText(inputPath: string): string {
   return readInputBuffer(inputPath).toString('utf8');
 }
 
-function isImageDiagramInput(inputPath: string): boolean {
-  const lower = inputPath.toLowerCase();
-  return lower.endsWith('.svg') || lower.endsWith('.png');
-}
-
-function readDiagramInputText(inputPath: string): string {
+function readDiagramInputText(inputPath: string): { text: string; isImage: boolean } {
   const buf = readInputBuffer(inputPath);
   const bytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
   if (isValidPng(bytes)) {
@@ -116,7 +111,7 @@ function readDiagramInputText(inputPath: string): string {
     if (!extracted) {
       fail(`PNG "${inputPath}" does not contain embedded InfraSketch metadata.`);
     }
-    return extracted;
+    return { text: extracted, isImage: true };
   }
   const raw = buf.toString('utf8');
   const trimmed = raw.trimStart();
@@ -125,9 +120,9 @@ function readDiagramInputText(inputPath: string): string {
     if (!extracted) {
       fail(`SVG "${inputPath}" does not contain embedded InfraSketch metadata.`);
     }
-    return extracted;
+    return { text: extracted, isImage: true };
   }
-  return raw;
+  return { text: raw, isImage: false };
 }
 
 function parseDirectionFlag(flags: Record<string, string | boolean>): LayoutDirection {
@@ -316,18 +311,18 @@ function handleValidate(positional: string[], flags: Record<string, string | boo
   const strict = hasFlag(flags, '--strict');
   const fix = hasFlag(flags, '--fix');
   const outPath = getStringFlag(flags, '-o', '--out', '--output');
-  if (fix && !outPath && inputPath !== '-' && isImageDiagramInput(inputPath)) {
-    fail('Pass -o <output.json> when using --fix on .svg or .png inputs so the image file is not overwritten with JSON.');
-  }
 
-  let raw: string;
+  let loaded: { text: string; isImage: boolean };
   try {
-    raw = readDiagramInputText(inputPath);
+    loaded = readDiagramInputText(inputPath);
   } catch (err) {
     fail(`Cannot read "${inputPath}": ${err instanceof Error ? err.message : String(err)}`);
   }
+  if (fix && !outPath && inputPath !== '-' && loaded.isImage) {
+    fail('Pass -o <output.json> when using --fix on .svg or .png inputs so the image file is not overwritten with JSON.');
+  }
 
-  const result = validateDiagramJson(raw, { autoFixContainment: fix });
+  const result = validateDiagramJson(loaded.text, { autoFixContainment: fix });
 
   let writtenTo: string | undefined;
   if (fix && result.ok && result.normalizedDoc) {
@@ -376,7 +371,7 @@ function handleRender(positional: string[], flags: Record<string, string | boole
 
   let raw: string;
   try {
-    raw = readDiagramInputText(inputPath);
+    raw = readDiagramInputText(inputPath).text;
   } catch (err) {
     fail(`Cannot read "${inputPath}": ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -490,7 +485,7 @@ function handleInspect(positional: string[], flags: Record<string, string | bool
 
   let raw: string;
   try {
-    raw = readDiagramInputText(inputPath);
+    raw = readDiagramInputText(inputPath).text;
   } catch (err) {
     fail(`Cannot read "${inputPath}": ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -559,7 +554,7 @@ function handleLayout(positional: string[], flags: Record<string, string | boole
 
   let raw: string;
   try {
-    raw = readDiagramInputText(inputPath);
+    raw = readDiagramInputText(inputPath).text;
   } catch (err) {
     fail(`Cannot read "${inputPath}": ${err instanceof Error ? err.message : String(err)}`);
   }

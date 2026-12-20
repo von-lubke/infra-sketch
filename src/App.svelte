@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import CatalogSidebar from './components/CatalogSidebar.svelte';
   import Canvas from './components/canvas/Canvas.svelte';
+  import CommandPaletteModal from './components/CommandPaletteModal.svelte';
   import ContextMenu from './components/ContextMenu.svelte';
   import DiagramLibraryDrawer from './components/DiagramLibraryDrawer.svelte';
   import ExportModal from './components/ExportModal.svelte';
@@ -10,7 +11,7 @@
   import ShortcutHelpModal from './components/ShortcutHelpModal.svelte';
   import YamlImportModal from './components/YamlImportModal.svelte';
   import { CATALOG_GROUPS } from './data/catalog';
-  import { createEditorStore, STORAGE_KEY } from './stores/editor.svelte';
+  import { createEditorStore } from './stores/editor.svelte';
 
   const editor = createEditorStore();
 
@@ -18,19 +19,12 @@
   $effect(() => {
     void editor.doc;
     void editor.activeDiagramId;
+    if (!editor.libraryReady) return;
     const timer = window.setTimeout(() => {
       void editor.persistActiveDiagram();
     }, 450);
     return () => window.clearTimeout(timer);
   });
-
-  function flushSave() {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(editor.doc));
-    } catch {
-      // Ignore
-    }
-  }
 
   onMount(() => {
     void editor.initLibrary();
@@ -62,7 +56,7 @@
   });
 </script>
 
-<svelte:window onkeydown={editor.handleGlobalKeyDown} onbeforeunload={flushSave} />
+<svelte:window onkeydown={editor.handleGlobalKeyDown} onbeforeunload={editor.flushSyncSave} />
 
 <div class="h-screen w-screen flex flex-col overflow-hidden bg-slate-50 dark:bg-[#131924] text-slate-900">
   <Header
@@ -94,6 +88,7 @@
       onQuickAddText={editor.quickAddText}
       onSelectLayerItem={editor.selectLayerItem}
       onFocusLayerItem={editor.focusElement}
+      onFocusLayerEdge={editor.focusEdge}
       onToggleGroupCollapse={editor.toggleGroupCollapse}
       onToggleItemLock={editor.toggleItemLock}
       onReparentItem={editor.reparentItem}
@@ -102,6 +97,8 @@
       onInsertStencil={editor.insertStencil}
       onRenameStencil={editor.renameStencil}
       onDeleteStencil={editor.deleteStencil}
+      onExportStencils={editor.exportStencils}
+      onImportStencils={editor.importStencilsFile}
       themeMode={editor.theme}
     />
 
@@ -124,6 +121,7 @@
       onDropCatalogItem={editor.dropCatalogItem}
       onTransientDocument={editor.setTransient}
       onCommitDragMove={editor.commitDragMove}
+      onCommitResize={editor.commitResize}
       onCommitDocument={editor.commitBefore}
       onRevertTransient={editor.revertTransient}
       onDuplicateForDrag={editor.duplicateForDrag}
@@ -136,6 +134,7 @@
       onReconnectEdge={editor.reconnectEdge}
       onDeleteSelected={editor.deleteSelected}
       onClearCanvas={editor.clearCanvas}
+      onAutoLayout={editor.autoLayout}
       onFitToView={() => editor.fitToView(editor.doc, { animate: true })}
       onLoadStarterTemplate={editor.loadStarterTemplateById}
       onOpenShortcutHelp={() => (editor.shortcutHelpOpen = true)}
@@ -143,6 +142,7 @@
       inlineEditRequest={editor.inlineEditRequest}
       onImportFile={editor.importFile}
       onContainerRef={editor.setCanvasContainer}
+      modalOpen={editor.isModalOpen}
       themeMode={editor.theme}
     />
 
@@ -167,6 +167,7 @@
       onReparentItem={editor.reparentItem}
       onFitGroupToChildren={editor.fitGroupToChildren}
       onBulkSetColor={editor.bulkSetColor}
+      onBulkUpdateEdges={editor.bulkUpdateEdges}
       onReorder={editor.reorder}
       onAlign={editor.alignSelected}
       onDistribute={editor.distributeSelected}
@@ -201,9 +202,31 @@
     open={editor.exportModalOpen}
     doc={editor.doc}
     selection={editor.selection}
+    themeMode={editor.theme}
     onExportJson={editor.exportJson}
     onClose={() => (editor.exportModalOpen = false)}
     onNotify={editor.showToast}
+  />
+
+  <CommandPaletteModal
+    open={editor.commandPaletteOpen}
+    doc={editor.doc}
+    libraryRecords={editor.libraryRecords}
+    activeDiagramId={editor.activeDiagramId}
+    themeMode={editor.theme}
+    hasElements={editor.hasElements}
+    onClose={() => (editor.commandPaletteOpen = false)}
+    onAutoLayout={editor.autoLayout}
+    onFitToView={() => editor.fitToView(editor.doc, { animate: true })}
+    onToggleTheme={editor.toggleTheme}
+    onCreateBlank={() => void editor.createBlankDiagram()}
+    onOpenLibrary={() => (editor.libraryOpen = true)}
+    onOpenYamlImport={() => (editor.yamlImportModalOpen = true)}
+    onOpenExport={() => (editor.exportModalOpen = true)}
+    onExportJson={editor.exportJson}
+    onOpenShortcutHelp={() => (editor.shortcutHelpOpen = true)}
+    onSelectDiagram={(id) => void editor.switchDiagram(id)}
+    onFocusElement={editor.focusElement}
   />
 
   <ShortcutHelpModal
@@ -236,6 +259,7 @@
     onToggleLock={editor.toggleLock}
     onSelectAll={editor.selectAll}
     onFitToView={() => editor.fitToView(editor.doc, { animate: true })}
+    onAutoLayout={editor.autoLayout}
     onDelete={editor.deleteSelected}
   />
 

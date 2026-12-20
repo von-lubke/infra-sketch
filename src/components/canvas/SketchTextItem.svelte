@@ -5,7 +5,7 @@
   import { getColorTheme } from '../../data/catalog';
   import type { ThemeMode } from '../../stores/theme';
   import type { InfraText } from '../../types/diagram';
-  import { generateNoteSketchPaths } from '../../utils/roughSvg';
+  import { generateNoteSketchPaths, wrapSketchTextLines } from '../../utils/roughSvg';
   import type { ResizeCorner } from './canvasTypes';
 
   interface Props {
@@ -47,8 +47,8 @@
     { corner: 'sw', cx: 0, cy: item.height, cursor: 'nesw-resize' },
   ]);
   const padX = $derived(item.variant === 'note' ? 12 : 4);
-  const padY = $derived(item.variant === 'note' ? 12 : 4);
-  const lines = $derived(item.text.split('\n'));
+  const padY = $derived(item.variant === 'note' ? 10 : 4);
+  const lines = $derived(wrapSketchTextLines(item.text, Math.max(24, item.width - padX * 2)));
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->

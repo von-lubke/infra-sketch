@@ -13,7 +13,7 @@
       format: IacFormat,
       direction: LayoutDirection,
       title?: string
-    ) => { ok: true } | { ok: false; error: string };
+    ) => { ok: true; warnings?: string[] } | { ok: false; error: string };
   }
 
   let { open, onClose, onImport }: Props = $props();
@@ -23,6 +23,7 @@
   let direction = $state<LayoutDirection>('LR');
   let yamlText = $state('');
   let errorMsg = $state('');
+  let warningList = $state<string[]>([]);
 
   const FORMAT_OPTIONS: Array<{ value: IacFormat; label: string }> = [
     { value: 'auto', label: 'Auto-detect' },
@@ -38,6 +39,7 @@
   $effect(() => {
     if (!open) {
       errorMsg = '';
+      warningList = [];
       return;
     }
     const onKeyDown = (e: KeyboardEvent) => {
@@ -53,11 +55,16 @@
 
   function handleSubmit() {
     errorMsg = '';
+    warningList = [];
     const res = onImport(yamlText, format, direction, title.trim() || undefined);
     if (res.ok) {
       yamlText = '';
       title = '';
-      onClose();
+      if (res.warnings && res.warnings.length > 0) {
+        warningList = res.warnings;
+      } else {
+        onClose();
+      }
     } else {
       errorMsg = res.error;
     }
@@ -172,6 +179,24 @@
         {#if errorMsg}
           <div class="px-3 py-2 text-xs text-rose-700 bg-rose-50 border border-rose-200 rounded-lg">
             {errorMsg}
+          </div>
+        {/if}
+
+        {#if warningList.length > 0}
+          <div class="px-3 py-2.5 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg space-y-1.5">
+            <div class="font-semibold">Diagram berhasil diimpor dengan {warningList.length} peringatan:</div>
+            <ul class="list-disc pl-4 space-y-0.5 max-h-24 overflow-y-auto text-[11px]">
+              {#each warningList as warn, idx (idx)}
+                <li>{warn}</li>
+              {/each}
+            </ul>
+            <button
+              type="button"
+              onclick={onClose}
+              class="mt-1 px-2.5 py-1 text-[11px] font-semibold text-amber-800 bg-amber-100 hover:bg-amber-200 rounded-md cursor-pointer"
+            >
+              Tutup & Lihat Diagram
+            </button>
           </div>
         {/if}
       </div>

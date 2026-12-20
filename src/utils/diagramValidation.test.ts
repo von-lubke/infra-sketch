@@ -268,4 +268,77 @@ describe('diagramValidation', () => {
     expect(res.errors.some((e) => e.code === 'INVALID_LOCKED')).toBe(true);
     expect(res.warnings.some((w) => w.code === 'CHILD_OVERLAPS_GROUP_HEADER' && w.elementId === 'n1')).toBe(true);
   });
+
+  it('flags stacked child shadow overflow, duplicate edges, clipped group headers, and overflowing notes', () => {
+    const doc = {
+      version: 2,
+      title: 'Extra Validation Rules',
+      groups: [
+        {
+          id: 'g1',
+          kind: 'vpc',
+          label: 'Very Long Production VPC Network Title That Definitely Clips',
+          meta: '10.0.0.0/16 · ap-southeast-1',
+          x: 40,
+          y: 40,
+          width: 240,
+          height: 160,
+          colorTheme: 'indigo',
+        },
+      ],
+      nodes: [
+        {
+          id: 'n1',
+          type: 'k8s-pod',
+          provider: 'k8s',
+          label: 'Pod A',
+          sublabel: '',
+          iconKey: 'container',
+          x: 92,
+          y: 120,
+          width: 184,
+          height: 76,
+          colorTheme: 'sky',
+          stackCount: 3, // base ends at 276, 196; shadow reaches 286, 206 (> 280, 200)
+          parentId: 'g1',
+        },
+        {
+          id: 'n2',
+          type: 'server',
+          provider: 'generic',
+          label: 'API',
+          sublabel: '',
+          iconKey: 'server',
+          x: 340,
+          y: 100,
+          width: 184,
+          height: 76,
+          colorTheme: 'slate',
+        },
+      ],
+      texts: [
+        {
+          id: 't1',
+          text: 'Line 1\nLine 2\nLine 3\nLine 4\nLine 5',
+          variant: 'note',
+          x: 340,
+          y: 220,
+          width: 180,
+          height: 54,
+          colorTheme: 'amber',
+        },
+      ],
+      edges: [
+        { id: 'e1', sourceId: 'n1', targetId: 'n2', sourceAnchor: 'right', targetAnchor: 'left', routing: 'curved', arrowHead: 'end', lineStyle: 'solid', colorTheme: 'slate' },
+        { id: 'e2', sourceId: 'n1', targetId: 'n2', sourceAnchor: 'right', targetAnchor: 'left', routing: 'curved', arrowHead: 'end', lineStyle: 'solid', colorTheme: 'slate' },
+      ],
+    };
+    const res = validateDiagramJson(JSON.stringify(doc));
+    expect(res.ok).toBe(true);
+    const codes = new Set(res.warnings.map((w) => w.code));
+    expect(codes.has('OUTSIDE_PARENT_BOUNDS')).toBe(true);
+    expect(codes.has('DUPLICATE_EDGE')).toBe(true);
+    expect(codes.has('GROUP_HEADER_MAY_CLIP')).toBe(true);
+    expect(codes.has('TEXT_MAY_OVERFLOW')).toBe(true);
+  });
 });

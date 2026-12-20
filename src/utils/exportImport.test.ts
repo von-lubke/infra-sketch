@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ARCHITECTURE_TEMPLATES } from '../data/templates';
+import { validateDiagramJson } from './diagramValidation';
 import {
   buildDiagramSvgString,
   extractDiagramJsonFromSvg,
@@ -138,5 +139,81 @@ describe('exportImport', () => {
     if (reparsed.ok) {
       expect(reparsed.doc.edges.filter((e) => e.animated).map((e) => e.id).sort()).toEqual(['ms-e5', 'ms-e6']);
     }
+  });
+
+  it('includes group descendants and strips dangling parents/edges for selectionOnly exports', () => {
+    const doc = ARCHITECTURE_TEMPLATES[0].build(); // three-tier: grp-vpc-main contains subnets & nodes
+
+    // 1. Selecting the VPC exports its nested subnets, nodes, and internal edges with zero validation errors
+    const vpcExport = buildDiagramSvgString(
+      doc,
+      { background: 'white', padding: 24, selectionOnly: true },
+      [{ kind: 'group', id: 'grp-vpc-main' }]
+    );
+    expect(vpcExport).not.toBeNull();
+    const vpcJson = extractDiagramJsonFromSvg(vpcExport!.svg)!;
+    const vpcVal = validateDiagramJson(vpcJson);
+    expect(vpcVal.ok).toBe(true);
+    expect(vpcVal.errors).toEqual([]);
+    expect(vpcVal.normalizedDoc!.groups.map((g) => g.id)).toContain('grp-priv-sub');
+    expect(vpcVal.normalizedDoc!.nodes.map((n) => n.id)).toContain('node-db');
+    expect(vpcVal.normalizedDoc!.edges.length).toBeGreaterThan(0);
+
+    // 2. Selecting a single nested node strips its external parentId and excludes dangling edges
+    const singleNodeExport = buildDiagramSvgString(
+      doc,
+      { background: 'white', padding: 24, selectionOnly: true },
+      [
+        { kind: 'node', id: 'node-db' },
+        { kind: 'edge', id: 'edge-1' },
+      ]
+    );
+    expect(singleNodeExport).not.toBeNull();
+    const singleJson = extractDiagramJsonFromSvg(singleNodeExport!.svg)!;
+    const singleVal = validateDiagramJson(singleJson);
+    expect(singleVal.ok).toBe(true);
+    expect(singleVal.errors).toEqual([]);
+    expect(singleVal.normalizedDoc!.nodes).toHaveLength(1);
+    expect(singleVal.normalizedDoc!.nodes[0].parentId).toBeUndefined();
+    expect(singleVal.normalizedDoc!.edges).toHaveLength(0);
+
+    // 3. Selecting only an edge pulls in both endpoints so output stays valid
+    const edgeOnly = doc.edges[0];
+    const edgeExport = buildDiagramSvgString(
+      doc,
+      { background: 'white', padding: 24, selectionOnly: true },
+      [{ kind: 'edge', id: edgeOnly.id }]
+    );
+    expect(edgeExport).not.toBeNull();
+    const edgeJson = extractDiagramJsonFromSvg(edgeExport!.svg)!;
+    const edgeVal = validateDiagramJson(edgeJson);
+    expect(edgeVal.ok).toBe(true);
+    expect(edgeVal.errors).toEqual([]);
+    expect(edgeVal.normalizedDoc!.edges.some((e) => e.id === edgeOnly.id)).toBe(true);
+  });
+
+  it('wraps and clips long sticky notes inside SVG exports', () => {
+    const doc = ARCHITECTURE_TEMPLATES[0].build();
+    doc.texts = [
+      {
+        id: 'note-long',
+        text: 'Catatan arsitektur yang sangat panjang agar otomatis terbungkus beberapa baris di dalam kotak',
+        variant: 'note',
+        x: 40,
+        y: 40,
+        width: 180,
+        height: 90,
+        colorTheme: 'amber',
+        seed: 42,
+      },
+    ];
+    const svgRes = buildDiagramSvgString(doc, {
+      background: 'white',
+      padding: 24,
+      selectionOnly: true,
+    }, [{ kind: 'text', id: 'note-long' }]);
+    expect(svgRes).not.toBeNull();
+    expect(svgRes!.svg).toContain('clipPath id="svg-txt-clip-note-long"');
+    expect((svgRes!.svg.match(/<text /g) ?? []).length).toBeGreaterThanOrEqual(3);
   });
 });

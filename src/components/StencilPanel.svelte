@@ -1,10 +1,13 @@
 <script lang="ts">
   import Boxes from '@lucide/svelte/icons/boxes';
+  import Download from '@lucide/svelte/icons/download';
   import Pencil from '@lucide/svelte/icons/pencil';
   import Plus from '@lucide/svelte/icons/plus';
   import Trash2 from '@lucide/svelte/icons/trash-2';
+  import Upload from '@lucide/svelte/icons/upload';
   import type { Selection } from '../types/diagram';
   import type { Stencil } from '../stores/stencilStorage';
+  import { focusOnMount } from '../utils/domActions';
 
   interface Props {
     stencils: Stencil[];
@@ -13,13 +16,25 @@
     onInsert: (id: string) => void;
     onRename: (id: string, name: string) => void;
     onDelete: (id: string) => void;
+    onExportStencils?: () => void;
+    onImportStencils?: (file: File) => void;
   }
 
-  let { stencils, selection, onSaveSelection, onInsert, onRename, onDelete }: Props = $props();
+  let {
+    stencils,
+    selection,
+    onSaveSelection,
+    onInsert,
+    onRename,
+    onDelete,
+    onExportStencils,
+    onImportStencils,
+  }: Props = $props();
 
   let nameDraft = $state('');
   let renamingId = $state<string | null>(null);
   let renameDraft = $state('');
+  let importInputEl: HTMLInputElement | null = $state(null);
 
   const selectableCount = $derived(selection.filter((s) => s.kind !== 'edge').length);
 
@@ -33,8 +48,16 @@
   }
 
   function commitRename() {
-    if (renamingId) onRename(renamingId, renameDraft);
+    if (!renamingId) return;
+    const targetId = renamingId;
     renamingId = null;
+    onRename(targetId, renameDraft);
+  }
+
+  function handleImportFile(e: Event & { currentTarget: HTMLInputElement }) {
+    const file = e.currentTarget.files?.[0];
+    if (file && onImportStencils) onImportStencils(file);
+    e.currentTarget.value = '';
   }
 
   function handleDragStart(e: DragEvent, stencil: Stencil) {
@@ -85,6 +108,39 @@
         ? `${selectableCount} elemen terpilih (isi container ikut tersimpan).`
         : 'Pilih elemen di kanvas lebih dulu.'}
     </p>
+    {#if onExportStencils || onImportStencils}
+      <div class="flex items-center gap-1.5 pt-0.5">
+        <input
+          bind:this={importInputEl}
+          type="file"
+          accept=".json,application/json"
+          onchange={handleImportFile}
+          class="hidden"
+          aria-label="Import file JSON stensil"
+        />
+        {#if onImportStencils}
+          <button
+            type="button"
+            onclick={() => importInputEl?.click()}
+            class="flex-1 flex items-center justify-center gap-1 py-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-md cursor-pointer"
+          >
+            <Upload class="w-3 h-3" />
+            <span>Import JSON</span>
+          </button>
+        {/if}
+        {#if onExportStencils}
+          <button
+            type="button"
+            disabled={stencils.length === 0}
+            onclick={onExportStencils}
+            class="flex-1 flex items-center justify-center gap-1 py-1 text-[11px] font-medium text-slate-600 hover:text-slate-900 bg-slate-50 hover:bg-slate-100 border border-slate-200 disabled:opacity-40 disabled:cursor-not-allowed rounded-md cursor-pointer"
+          >
+            <Download class="w-3 h-3" />
+            <span>Export JSON</span>
+          </button>
+        {/if}
+      </div>
+    {/if}
   </div>
 
   <div class="flex-1 overflow-y-auto p-3 space-y-2" role="list" aria-label="Daftar stensil">
@@ -108,16 +164,19 @@
           class="flex-1 min-w-0 text-left cursor-pointer"
         >
           {#if renamingId === stencil.id}
-            <!-- svelte-ignore a11y_autofocus -->
             <input
               type="text"
               bind:value={renameDraft}
-              autofocus
+              use:focusOnMount
               onclick={(e) => e.stopPropagation()}
               onblur={commitRename}
               onkeydown={(e) => {
                 if (e.key === 'Enter') commitRename();
-                if (e.key === 'Escape') renamingId = null;
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  renamingId = null;
+                }
               }}
               class="w-full px-1.5 py-0.5 text-xs text-slate-900 bg-white border border-indigo-400 rounded focus:outline-none"
             />

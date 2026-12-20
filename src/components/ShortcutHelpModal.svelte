@@ -18,6 +18,8 @@
         { keys: 'Spasi + Drag', desc: 'Geser kanvas sementara' },
         { keys: 'Scroll / Trackpad', desc: 'Geser kanvas (Pinch atau Ctrl/⌘ + Scroll untuk Zoom)' },
         { keys: 'Ctrl + = / - / 0', desc: 'Perbesar, perkecil, atau reset zoom 100%' },
+        { keys: 'Ctrl + K', desc: 'Buka Command Palette (cari & aksi cepat)' },
+        { keys: 'Ctrl + S', desc: 'Unduh cadangan diagram (.infrasketch.json)' },
       ],
     },
     {

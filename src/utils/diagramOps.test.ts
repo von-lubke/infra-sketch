@@ -5,6 +5,7 @@ import {
   applyCopiedStyle,
   buildClipboardEnvelope,
   cloneElements,
+  deleteSelection,
   distributeSelection,
   extractCopiedStyle,
   nudgeSelection,
@@ -12,6 +13,7 @@ import {
   pasteClipboardEnvelope,
   reconcileContainment,
   reorderSelection,
+  reparentElement,
 } from './diagramOps';
 
 describe('diagramOps', () => {
@@ -184,5 +186,43 @@ describe('diagramOps', () => {
     const clonedPodGroups = nextDoc.groups.filter((g) => g.kind === 'k8s-pod-box');
     expect(clonedPodGroups).toHaveLength(2);
     expect(clonedPodGroups.every((g) => g.stackCount === 4)).toBe(true);
+  });
+
+  it('skips locked elements on delete, selects top-level only on paste, and expands ancestors on reparent', () => {
+    const doc = ARCHITECTURE_TEMPLATES[0].build();
+    doc.nodes[0].locked = true;
+    const afterDelete = deleteSelection(doc, [
+      { kind: 'node', id: doc.nodes[0].id },
+      { kind: 'node', id: doc.nodes[1].id },
+    ]);
+    expect(afterDelete.nodes.some((n) => n.id === doc.nodes[0].id)).toBe(true);
+    expect(afterDelete.nodes.some((n) => n.id === doc.nodes[1].id)).toBe(false);
+
+    // Pasting a VPC with nested children selects only the top-level VPC
+    const vpcEnv = buildClipboardEnvelope(ARCHITECTURE_TEMPLATES[0].build(), [
+      { kind: 'group', id: 'grp-vpc-main' },
+    ]);
+    const pasted = pasteClipboardEnvelope(ARCHITECTURE_TEMPLATES[0].build(), vpcEnv!, { x: 40, y: 40 });
+    expect(pasted.pastedSelection).toHaveLength(1);
+    expect(pasted.pastedSelection[0].kind).toBe('group');
+
+    // Reparenting a tall stacked node into a nested subnet expands both subnet and outer VPC
+    const k8sDoc = ARCHITECTURE_TEMPLATES[1].build();
+    const tallStacked = {
+      ...k8sDoc.nodes.find((n) => n.id === 'ms-payment')!,
+      height: 400,
+      stackCount: 3,
+      parentId: undefined,
+    };
+    const prepDoc = {
+      ...k8sDoc,
+      nodes: k8sDoc.nodes.map((n) => (n.id === 'ms-payment' ? tallStacked : n)),
+    };
+    const moved = reparentElement(prepDoc, 'node', 'ms-payment', 'grp-k8s-ns');
+    const ns = moved.groups.find((g) => g.id === 'grp-k8s-ns')!;
+    const cluster = moved.groups.find((g) => g.id === 'grp-k8s')!;
+    const movedNode = moved.nodes.find((n) => n.id === 'ms-payment')!;
+    expect(ns.y + ns.height).toBeGreaterThanOrEqual(movedNode.y + movedNode.height + 10);
+    expect(cluster.y + cluster.height).toBeGreaterThanOrEqual(ns.y + ns.height);
   });
 });

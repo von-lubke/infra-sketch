@@ -9,6 +9,56 @@ const STORE_NAME = 'diagrams';
 export const LEGACY_DOCUMENT_KEY = 'infrasketch:document:v1';
 export const ACTIVE_DIAGRAM_ID_KEY = 'infrasketch:active-id:v1';
 export const FALLBACK_LIBRARY_KEY = 'infrasketch:library:v1';
+export const DRAFT_BACKUP_KEY = 'infrasketch:draft-backup:v1';
+
+export interface DraftBackup {
+  id: string;
+  createdAt: string;
+  doc: DiagramDocument;
+}
+
+export function saveDraftBackup(backup: DraftBackup): void {
+  try {
+    localStorage.setItem(DRAFT_BACKUP_KEY, JSON.stringify(backup));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function readDraftBackup(): DraftBackup | null {
+  try {
+    const raw = localStorage.getItem(DRAFT_BACKUP_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<DraftBackup> | null;
+    if (!parsed || typeof parsed.id !== 'string' || !parsed.id.trim() || !parsed.doc) {
+      return null;
+    }
+    const validated = parseAndValidateDiagramJson(JSON.stringify(parsed.doc));
+    if (!validated.ok) return null;
+    return {
+      id: parsed.id,
+      createdAt:
+        typeof parsed.createdAt === 'string' && parsed.createdAt.trim()
+          ? parsed.createdAt
+          : validated.doc.updatedAt || new Date().toISOString(),
+      doc: validated.doc,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function clearDraftBackup(expectedId?: string): void {
+  try {
+    if (expectedId) {
+      const current = readDraftBackup();
+      if (current && current.id !== expectedId) return;
+    }
+    localStorage.removeItem(DRAFT_BACKUP_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export function buildDiagramRecord(
   doc: DiagramDocument,
@@ -182,29 +232,56 @@ export async function deleteDiagramRecord(id: string): Promise<void> {
 
 /**
  * Initializes the local multi-document library, migrating any legacy single-document
- * `localStorage` payload on first boot so existing user work is never lost.
+ * `localStorage` payload on first boot and recovering any unpersisted `beforeunload` draft backup.
  */
 export async function initializeLibrary(
   fallbackStarterDoc: () => DiagramDocument
 ): Promise<{ records: DiagramRecord[]; activeRecord: DiagramRecord }> {
   const existing = await listDiagramRecords();
+  const draft = readDraftBackup();
 
   if (existing.length === 0) {
     let initialDoc: DiagramDocument | null = null;
-    try {
-      const legacy = localStorage.getItem(LEGACY_DOCUMENT_KEY);
-      if (legacy) {
-        const parsed = parseAndValidateDiagramJson(legacy);
-        if (parsed.ok) initialDoc = parsed.doc;
+    if (draft) {
+      initialDoc = draft.doc;
+    } else {
+      try {
+        const legacy = localStorage.getItem(LEGACY_DOCUMENT_KEY);
+        if (legacy) {
+          const parsed = parseAndValidateDiagramJson(legacy);
+          if (parsed.ok) initialDoc = parsed.doc;
+        }
+      } catch {
+        // Ignore storage access errors
       }
-    } catch {
-      // Ignore storage access errors
     }
 
-    const firstRecord = buildDiagramRecord(initialDoc ?? fallbackStarterDoc());
+    const firstRecord = buildDiagramRecord(
+      initialDoc ?? fallbackStarterDoc(),
+      draft?.id,
+      draft?.createdAt
+    );
     await saveDiagramRecord(firstRecord);
     setActiveDiagramId(firstRecord.id);
+    if (draft) clearDraftBackup(draft.id);
     return { records: [firstRecord], activeRecord: firstRecord };
+  }
+
+  if (draft) {
+    const existingMatch = existing.find((r) => r.id === draft.id);
+    const recoveredRecord = buildDiagramRecord(
+      draft.doc,
+      draft.id,
+      existingMatch?.createdAt ?? draft.createdAt
+    );
+    await saveDiagramRecord(recoveredRecord);
+    const merged = sortRecordsDesc([
+      recoveredRecord,
+      ...existing.filter((r) => r.id !== recoveredRecord.id),
+    ]);
+    setActiveDiagramId(recoveredRecord.id);
+    clearDraftBackup(draft.id);
+    return { records: merged, activeRecord: recoveredRecord };
   }
 
   const activeId = getActiveDiagramId();

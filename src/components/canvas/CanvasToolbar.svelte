@@ -1,6 +1,7 @@
 <script lang="ts">
   import CircleQuestionMark from '@lucide/svelte/icons/circle-question-mark';
   import Hand from '@lucide/svelte/icons/hand';
+  import LayoutGrid from '@lucide/svelte/icons/layout-grid';
   import MousePointer2 from '@lucide/svelte/icons/mouse-pointer-2';
   import MoveUpRight from '@lucide/svelte/icons/move-up-right';
   import Redo2 from '@lucide/svelte/icons/redo-2';
@@ -26,6 +27,7 @@
     onToggleConfirmClear: () => void;
     onCloseConfirmClear: () => void;
     onClearCanvas: () => void;
+    onAutoLayout?: (direction: 'LR' | 'TB') => void;
     onOpenShortcutHelp: () => void;
     onCommitInlineEdit: () => void;
   }
@@ -46,6 +48,7 @@
     onToggleConfirmClear,
     onCloseConfirmClear,
     onClearCanvas,
+    onAutoLayout,
     onOpenShortcutHelp,
     onCommitInlineEdit,
   }: Props = $props();
@@ -54,24 +57,43 @@
   let toolbarScrollEl: HTMLDivElement | null = $state(null);
   let resetButtonEl: HTMLButtonElement | null = $state(null);
   let confirmPopoverEl: HTMLDivElement | null = $state(null);
+  let layoutMenuOpen = $state(false);
+  let layoutBtnEl: HTMLButtonElement | null = $state(null);
+  let layoutPopoverEl: HTMLDivElement | null = $state(null);
 
   $effect(() => {
     if (isEmpty && confirmClearOpen) {
       onCloseConfirmClear();
     }
+    if (isEmpty && layoutMenuOpen) {
+      layoutMenuOpen = false;
+    }
   });
 
   $effect(() => {
-    if (!confirmClearOpen) return;
+    if (!confirmClearOpen && !layoutMenuOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
       const target = e.target as Node;
-      if (confirmPopoverEl?.contains(target) || resetButtonEl?.contains(target)) {
-        return;
+      if (confirmClearOpen && !confirmPopoverEl?.contains(target) && !resetButtonEl?.contains(target)) {
+        onCloseConfirmClear();
       }
-      onCloseConfirmClear();
+      if (layoutMenuOpen && !layoutPopoverEl?.contains(target) && !layoutBtnEl?.contains(target)) {
+        layoutMenuOpen = false;
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && layoutMenuOpen) {
+        layoutMenuOpen = false;
+        e.preventDefault();
+        e.stopPropagation();
+      }
     };
     window.addEventListener('mousedown', handleClickOutside);
-    return () => window.removeEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleEsc, true);
+    return () => {
+      window.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleEsc, true);
+    };
   });
 
   $effect(() => {
@@ -229,6 +251,30 @@
 
     <div class="w-px h-5 bg-slate-200 mx-1" aria-hidden="true"></div>
 
+    {#if onAutoLayout}
+      <button
+        bind:this={layoutBtnEl}
+        type="button"
+        disabled={isEmpty}
+        aria-expanded={layoutMenuOpen}
+        aria-haspopup="menu"
+        onclick={() => {
+          onCommitInlineEdit();
+          onCloseConfirmClear();
+          layoutMenuOpen = !layoutMenuOpen;
+        }}
+        title="Rapikan Tata Letak Otomatis"
+        class={`flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap disabled:text-slate-300 disabled:hover:bg-transparent disabled:cursor-not-allowed cursor-pointer ${
+          layoutMenuOpen
+            ? 'bg-indigo-50 text-indigo-700'
+            : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+        }`}
+      >
+        <LayoutGrid class="w-3.5 h-3.5" />
+        <span class="hidden sm:inline">Rapikan</span>
+      </button>
+    {/if}
+
     <button
       type="button"
       onclick={onDeleteSelected}
@@ -267,7 +313,39 @@
     </button>
   </div>
 
-  <!-- Rendered outside overflow-x-auto pill so CSS overflow-y:auto does not clip the popover -->
+  <!-- Rendered outside overflow-x-auto pill so CSS overflow-y:auto does not clip popovers -->
+  {#if layoutMenuOpen && onAutoLayout && !isEmpty}
+    <div
+      bind:this={layoutPopoverEl}
+      role="menu"
+      aria-label="Pilih arah auto-layout"
+      class="absolute right-12 top-full mt-2 w-48 bg-white border border-slate-200 rounded-xl shadow-lg py-1.5 z-50"
+    >
+      <button
+        type="button"
+        role="menuitem"
+        onclick={() => {
+          layoutMenuOpen = false;
+          onAutoLayout('LR');
+        }}
+        class="w-full px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-100 hover:text-slate-900 text-left cursor-pointer"
+      >
+        Auto-Layout: Kiri → Kanan
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        onclick={() => {
+          layoutMenuOpen = false;
+          onAutoLayout('TB');
+        }}
+        class="w-full px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-100 hover:text-slate-900 text-left cursor-pointer"
+      >
+        Auto-Layout: Atas → Bawah
+      </button>
+    </div>
+  {/if}
+
   {#if confirmClearOpen && !isEmpty}
     <div
       bind:this={confirmPopoverEl}

@@ -52,6 +52,21 @@ function sanitizeId(raw: string): string {
   return slug || 'item';
 }
 
+function createIdAllocator(): (preferred: string) => string {
+  const used = new Set<string>();
+  return (preferred: string): string => {
+    if (!used.has(preferred)) {
+      used.add(preferred);
+      return preferred;
+    }
+    let suffix = 2;
+    while (used.has(`${preferred}-${suffix}`)) suffix++;
+    const unique = `${preferred}-${suffix}`;
+    used.add(unique);
+    return unique;
+  };
+}
+
 function formatImageTag(image: unknown): string {
   if (typeof image !== 'string' || !image.trim()) return '';
   const cleaned = image.trim();
@@ -59,22 +74,55 @@ function formatImageTag(image: unknown): string {
   return slashIdx >= 0 ? cleaned.slice(slashIdx + 1) : cleaned;
 }
 
-function formatPortSummary(ports: unknown): string {
+function formatPortsSummary(ports: unknown): string {
   if (!Array.isArray(ports) || ports.length === 0) return '';
-  const first = ports[0];
-  if (typeof first === 'string' || typeof first === 'number') {
-    const str = String(first).split('/')[0];
-    const hostPort = str.includes(':') ? str.split(':')[0] : str;
-    return hostPort ? `:${hostPort}` : '';
+  const labels: string[] = [];
+  for (const entry of ports.slice(0, 3)) {
+    if (typeof entry === 'string' || typeof entry === 'number') {
+      const str = String(entry).split('/')[0];
+      const hostPort = str.includes(':') ? str.split(':')[0] : str;
+      if (hostPort) labels.push(`:${hostPort}`);
+    } else if (isRecord(entry)) {
+      const pub = entry.published ?? entry.target;
+      if (pub !== undefined) labels.push(`:${String(pub)}`);
+    }
   }
-  if (isRecord(first)) {
-    const pub = first.published ?? first.target;
-    if (pub !== undefined) return `:${String(pub)}`;
-  }
-  return '';
+  if (labels.length === 0) return '';
+  const extra = ports.length > 3 ? ` +${ports.length - 3}` : '';
+  return `${labels.join(',')}${extra}`;
 }
 
-function truncateSublabel(text: string, maxLen = 26): string {
+function extractComposeEnvServiceRefs(
+  rawEnv: unknown,
+  knownServices: Set<string>,
+  selfName: string
+): string[] {
+  const values: string[] = [];
+  if (Array.isArray(rawEnv)) {
+    for (const item of rawEnv) {
+      if (typeof item === 'string') values.push(item);
+    }
+  } else if (isRecord(rawEnv)) {
+    for (const v of Object.values(rawEnv)) {
+      if (typeof v === 'string') values.push(v);
+    }
+  }
+  const refs = new Set<string>();
+  const urlRe = /(?:postgres(?:ql)?|mysql|mariadb|redis(?:s)?|mongodb(?:\+srv)?|amqps?|http|https):\/\/(?:[^/@\s]+@)?([a-zA-Z0-9._-]+)(?:[:/]|$)/gi;
+  for (const val of values) {
+    let match: RegExpExecArray | null;
+    urlRe.lastIndex = 0;
+    while ((match = urlRe.exec(val)) !== null) {
+      const host = match[1];
+      if (host && host !== selfName && knownServices.has(host)) {
+        refs.add(host);
+      }
+    }
+  }
+  return [...refs];
+}
+
+function truncateSublabel(text: string, maxLen = 36): string {
   if (text.length <= maxLen) return text;
   return `${text.slice(0, maxLen - 1)}…`;
 }
@@ -172,6 +220,8 @@ function importDockerCompose(
   }
 
   let seed = 1001;
+  const allocGroupId = createIdAllocator();
+  const allocNodeId = createIdAllocator();
   const serviceEntries = Object.entries(rawServices).filter(([, v]) => isRecord(v));
   const rawNetworks = isRecord(composeDoc.networks) ? composeDoc.networks : {};
   const rawTopVolumes = isRecord(composeDoc.volumes) ? composeDoc.volumes : {};
@@ -200,7 +250,7 @@ function importDockerCompose(
     if (members.length === 0) continue;
     const netCfg = rawNetworks[netName];
     const isInternal = isRecord(netCfg) && Boolean(netCfg.internal);
-    const gid = `grp-net-${sanitizeId(netName)}`;
+    const gid = allocGroupId(`grp-net-${sanitizeId(netName)}`);
     networkGroupId.set(netName, gid);
     groups.push({
       id: gid,
@@ -228,11 +278,19 @@ function importDockerCompose(
     const imageStr = typeof svcRaw.image === 'string' ? svcRaw.image : '';
     const buildStr = svcRaw.build ? 'build' : '';
     const cls = classifyComposeService(svcName, imageStr);
-    const portBadge = formatPortSummary(svcRaw.ports);
+    const portBadge = formatPortsSummary(svcRaw.ports);
     const imgBadge = formatImageTag(imageStr) || buildStr;
-    const sublabel = [imgBadge, portBadge].filter(Boolean).join(' · ') || 'Docker Service';
+    const allNets = parseComposeNetworksForService(svcRaw.networks);
+    const extraNetBadge = allNets.length > 1 ? `+${allNets.length - 1} net` : '';
+    const sublabel =
+      [imgBadge, portBadge, extraNetBadge].filter(Boolean).join(' · ') || 'Docker Service';
+    const deployCfg = isRecord(svcRaw.deploy) ? svcRaw.deploy : undefined;
+    const replicas =
+      deployCfg && typeof deployCfg.replicas === 'number'
+        ? normalizeStackCount(deployCfg.replicas)
+        : 1;
 
-    const nid = `node-${sanitizeId(svcName)}`;
+    const nid = allocNodeId(`node-${sanitizeId(svcName)}`);
     const primaryNet = servicePrimaryNetwork.get(svcName);
     const parentId = primaryNet ? networkGroupId.get(primaryNet) : undefined;
 
@@ -245,6 +303,7 @@ function importDockerCompose(
         label: svcName,
         sublabel,
         seed: seed++,
+        stackCount: replicas > 1 ? replicas : undefined,
         parentId,
         iconKeyOverride: cls.iconKey,
         colorThemeOverride: cls.colorTheme,
@@ -305,7 +364,7 @@ function importDockerCompose(
   // Volume nodes + edges
   for (const [volName, users] of volumeRefs.entries()) {
     if (users.length === 0) continue;
-    const volId = `node-vol-${sanitizeId(volName)}`;
+    const volId = allocNodeId(`node-vol-${sanitizeId(volName)}`);
     // Place volume inside the same network group if all users share one
     const firstUserNet = servicePrimaryNetwork.get(users[0]);
     const sameNet =
@@ -327,7 +386,8 @@ function importDockerCompose(
     }
   }
 
-  // depends_on & links
+  // depends_on, links & implicit environment service URLs
+  const knownComposeServices = new Set(serviceEntries.map(([name]) => name));
   for (const [svcName, svcRaw] of serviceEntries) {
     if (!isRecord(svcRaw)) continue;
     const srcId = serviceNodeId.get(svcName);
@@ -339,8 +399,9 @@ function importDockerCompose(
           .filter((l): l is string => typeof l === 'string')
           .map((l) => l.split(':')[0].trim())
       : [];
+    const envRefs = extractComposeEnvServiceRefs(svcRaw.environment, knownComposeServices, svcName);
 
-    for (const targetName of [...deps, ...links]) {
+    for (const targetName of [...deps, ...links, ...envRefs]) {
       const tgtId = serviceNodeId.get(targetName);
       if (!tgtId) {
         warnings.push(`Service "${svcName}" references unknown dependency "${targetName}".`);
@@ -370,7 +431,7 @@ function importDockerCompose(
 
   // Add external Client / Web entrypoint if services expose host ports
   if (exposedServices.length > 0) {
-    const clientId = 'node-client';
+    const clientId = allocNodeId('node-client');
     nodes.unshift(
       makeCatalogNode({
         id: clientId,
@@ -485,7 +546,11 @@ function extractWorkloadMeta(res: K8sResource): {
   ];
   const firstImg = containers.find((c) => !c.isInit)?.image ?? containers[0]?.image ?? '';
   const replicas = normalizeStackCount(typeof spec?.replicas === 'number' ? spec.replicas : undefined);
-  const sublabel = firstImg || res.kind;
+  const cronSchedule =
+    res.kind === 'CronJob' && typeof spec?.schedule === 'string' && spec.schedule.trim()
+      ? spec.schedule.trim()
+      : '';
+  const sublabel = cronSchedule ? `${cronSchedule} · ${firstImg || 'CronJob'}` : firstImg || res.kind;
 
   return { podSpec, podLabels: tplLabels, replicas, containers, sublabel };
 }
@@ -522,6 +587,8 @@ function importKubernetesYaml(
   }
 
   let seed = 2001;
+  const allocGroupId = createIdAllocator();
+  const allocNodeId = createIdAllocator();
   const namespaces = new Set<string>();
   for (const r of resources) {
     if (r.kind === 'Namespace') namespaces.add(r.name);
@@ -531,7 +598,7 @@ function importKubernetesYaml(
   const groups: InfraGroup[] = [];
   const nsGroupId = new Map<string, string>();
   for (const ns of namespaces) {
-    const gid = `grp-ns-${sanitizeId(ns)}`;
+    const gid = allocGroupId(`grp-ns-${sanitizeId(ns)}`);
     nsGroupId.set(ns, gid);
     groups.push({
       id: gid,
@@ -577,7 +644,7 @@ function importKubernetesYaml(
     const parentId = nsGroupId.get(r.namespace);
 
     if (r.kind === 'Ingress') {
-      const nid = `node-ing-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`;
+      const nid = allocNodeId(`node-ing-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`);
       const spec = isRecord(r.raw.spec) ? r.raw.spec : {};
       const rules = Array.isArray(spec.rules) ? spec.rules : [];
       const firstHost = isRecord(rules[0]) && typeof rules[0].host === 'string' ? rules[0].host : '';
@@ -594,7 +661,7 @@ function importKubernetesYaml(
       );
       ingresses.push({ ...r, nodeId: nid });
     } else if (r.kind === 'Service') {
-      const nid = `node-svc-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`;
+      const nid = allocNodeId(`node-svc-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`);
       const spec = isRecord(r.raw.spec) ? r.raw.spec : {};
       const svcType = typeof spec.type === 'string' ? spec.type : 'ClusterIP';
       const ports = Array.isArray(spec.ports) ? spec.ports : [];
@@ -614,7 +681,9 @@ function importKubernetesYaml(
     } else if (WORKLOAD_KINDS.has(r.kind)) {
       const meta = extractWorkloadMeta(r);
       if (meta.containers.length > 1) {
-        const podBoxId = `grp-pod-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`;
+        const podBoxId = allocGroupId(
+          `grp-pod-${sanitizeId(r.namespace)}-${sanitizeId(r.kind)}-${sanitizeId(r.name)}`
+        );
         groups.push({
           id: podBoxId,
           kind: 'k8s-pod-box',
@@ -633,7 +702,9 @@ function importKubernetesYaml(
         meta.containers.forEach((c, idx) => {
           nodes.push(
             makeCatalogNode({
-              id: `node-ctr-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}-${sanitizeId(c.name)}-${idx}`,
+              id: allocNodeId(
+                `node-ctr-${sanitizeId(r.namespace)}-${sanitizeId(r.kind)}-${sanitizeId(r.name)}-${sanitizeId(c.name)}-${idx}`
+              ),
               catalogId: 'k8s-container',
               label: c.name,
               sublabel: c.isInit ? `init · ${c.image || 'container'}` : c.image || 'container',
@@ -643,7 +714,9 @@ function importKubernetesYaml(
             })
           );
         });
-        resEndpoint.set(keyOf(r.namespace, 'Workload', r.name), { id: podBoxId, kind: 'group' });
+        if (!resEndpoint.has(keyOf(r.namespace, 'Workload', r.name))) {
+          resEndpoint.set(keyOf(r.namespace, 'Workload', r.name), { id: podBoxId, kind: 'group' });
+        }
         resEndpoint.set(keyOf(r.namespace, r.kind, r.name), { id: podBoxId, kind: 'group' });
         workloads.push({
           ...r,
@@ -653,19 +726,30 @@ function importKubernetesYaml(
           podLabels: meta.podLabels,
         });
       } else {
-        const nid = `node-wl-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`;
+        const nid = allocNodeId(
+          `node-wl-${sanitizeId(r.namespace)}-${sanitizeId(r.kind)}-${sanitizeId(r.name)}`
+        );
         const isDeploy = r.kind === 'Deployment' || r.kind === 'StatefulSet' || r.kind === 'ReplicaSet';
-        resEndpoint.set(keyOf(r.namespace, 'Workload', r.name), { id: nid, kind: 'node' });
+        const imgCls = classifyComposeService(r.name, meta.sublabel);
+        const useDataCls =
+          imgCls.catalogId === 'database' ||
+          imgCls.catalogId === 'cache' ||
+          imgCls.catalogId === 'queue';
+        if (!resEndpoint.has(keyOf(r.namespace, 'Workload', r.name))) {
+          resEndpoint.set(keyOf(r.namespace, 'Workload', r.name), { id: nid, kind: 'node' });
+        }
         resEndpoint.set(keyOf(r.namespace, r.kind, r.name), { id: nid, kind: 'node' });
         nodes.push(
           makeCatalogNode({
             id: nid,
-            catalogId: isDeploy ? 'k8s-deployment' : 'k8s-pod',
+            catalogId: useDataCls ? imgCls.catalogId : isDeploy ? 'k8s-deployment' : 'k8s-pod',
             label: r.name,
             sublabel: meta.sublabel,
             seed: seed++,
             stackCount: meta.replicas > 1 ? meta.replicas : undefined,
             parentId,
+            iconKeyOverride: useDataCls ? imgCls.iconKey : undefined,
+            colorThemeOverride: useDataCls ? imgCls.colorTheme : undefined,
           })
         );
         workloads.push({
@@ -677,7 +761,7 @@ function importKubernetesYaml(
         });
       }
     } else if (r.kind === 'HorizontalPodAutoscaler') {
-      const nid = `node-hpa-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`;
+      const nid = allocNodeId(`node-hpa-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`);
       const spec = isRecord(r.raw.spec) ? r.raw.spec : {};
       const minR = typeof spec.minReplicas === 'number' ? spec.minReplicas : 1;
       const maxR = typeof spec.maxReplicas === 'number' ? spec.maxReplicas : undefined;
@@ -693,7 +777,8 @@ function importKubernetesYaml(
       );
       hpas.push({ ...r, nodeId: nid });
     } else if (r.kind === 'ConfigMap' || r.kind === 'Secret') {
-      const nid = `node-cfg-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`;
+      const cfgPrefix = r.kind === 'Secret' ? 'secret' : 'configmap';
+      const nid = allocNodeId(`node-${cfgPrefix}-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`);
       resEndpoint.set(keyOf(r.namespace, r.kind, r.name), { id: nid, kind: 'node' });
       nodes.push(
         makeCatalogNode({
@@ -706,7 +791,7 @@ function importKubernetesYaml(
         })
       );
     } else if (r.kind === 'PersistentVolumeClaim') {
-      const nid = `node-pvc-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`;
+      const nid = allocNodeId(`node-pvc-${sanitizeId(r.namespace)}-${sanitizeId(r.name)}`);
       const spec = isRecord(r.raw.spec) ? r.raw.spec : {};
       const resReq = isRecord(spec.resources) && isRecord(spec.resources.requests) ? spec.resources.requests : {};
       const storageSize = typeof resReq.storage === 'string' ? resReq.storage : '';
@@ -894,7 +979,7 @@ function importKubernetesYaml(
     return spec.type === 'LoadBalancer' || spec.type === 'NodePort';
   });
   if (ingresses.length > 0 || publicServices.length > 0) {
-    const clientId = 'node-client';
+    const clientId = allocNodeId('node-client');
     nodes.unshift(
       makeCatalogNode({
         id: clientId,

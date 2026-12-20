@@ -5,6 +5,7 @@
   import EyeOff from '@lucide/svelte/icons/eye-off';
   import Lock from '@lucide/svelte/icons/lock';
   import LockOpen from '@lucide/svelte/icons/lock-open';
+  import MoveUpRight from '@lucide/svelte/icons/move-up-right';
   import Search from '@lucide/svelte/icons/search';
   import StickyNote from '@lucide/svelte/icons/sticky-note';
   import X from '@lucide/svelte/icons/x';
@@ -12,6 +13,7 @@
   import type { ThemeMode } from '../stores/theme';
   import type {
     DiagramDocument,
+    InfraEdge,
     InfraGroup,
     InfraNode,
     InfraText,
@@ -27,6 +29,7 @@
     selection: Selection;
     onSelectItem: (item: SelectionItem, additive: boolean) => void;
     onFocusItem: (kind: 'group' | 'node' | 'text', id: string) => void;
+    onFocusEdge?: (edgeId: string) => void;
     onToggleGroupCollapse: (groupId: string) => void;
     onToggleItemLock: (kind: 'group' | 'node' | 'text', id: string) => void;
     onReparentItem: (
@@ -42,6 +45,7 @@
     selection,
     onSelectItem,
     onFocusItem,
+    onFocusEdge,
     onToggleGroupCollapse,
     onToggleItemLock,
     onReparentItem,
@@ -50,14 +54,32 @@
 
   let query = $state('');
   let foldedTreeIds = $state<Set<string>>(new Set());
+  let edgesSectionOpen = $state(false);
   let draggingItem = $state<{ kind: 'group' | 'node' | 'text'; id: string } | null>(null);
   let dropTargetId = $state<string | '__root__' | null>(null);
 
   const validGroupIds = $derived(new Set(doc.groups.map((g) => g.id)));
+  const groupLabelById = $derived(new Map(doc.groups.map((g) => [g.id, g.label])));
+  const nodeLabelById = $derived(new Map(doc.nodes.map((n) => [n.id, n.label])));
 
   const normalizedQuery = $derived(query.trim().toLowerCase());
 
-  const totalCount = $derived(doc.groups.length + doc.nodes.length + doc.texts.length);
+  const totalCount = $derived(doc.groups.length + doc.nodes.length + doc.texts.length + doc.edges.length);
+
+  function endpointLabel(id: string, kind: InfraEdge['sourceKind']): string {
+    if (kind === 'group') return groupLabelById.get(id) ?? id;
+    return nodeLabelById.get(id) ?? groupLabelById.get(id) ?? id;
+  }
+
+  const filteredEdges = $derived.by(() => {
+    const q = normalizedQuery;
+    if (!q) return doc.edges;
+    return doc.edges.filter((edge) => {
+      const src = endpointLabel(edge.sourceId, edge.sourceKind).toLowerCase();
+      const tgt = endpointLabel(edge.targetId, edge.targetKind).toLowerCase();
+      return edge.label.toLowerCase().includes(q) || src.includes(q) || tgt.includes(q);
+    });
+  });
 
   function childGroupsOf(parentId: string | undefined): InfraGroup[] {
     return doc.groups.filter((g) => {
@@ -483,6 +505,48 @@
       </div>
     {:else}
       {@render renderBranch(undefined, 0)}
+
+      {#if filteredEdges.length > 0}
+        <div class="mt-2 pt-2 border-t border-slate-100">
+          <button
+            type="button"
+            onclick={() => (edgesSectionOpen = !edgesSectionOpen)}
+            class="w-full flex items-center gap-1.5 px-2 py-1 text-[11px] font-semibold text-slate-500 hover:text-slate-800 rounded-md hover:bg-slate-100/70 cursor-pointer"
+          >
+            {#if edgesSectionOpen || normalizedQuery}
+              <ChevronDown class="w-3 h-3" />
+            {:else}
+              <ChevronRight class="w-3 h-3" />
+            {/if}
+            <span>Konektor ({filteredEdges.length})</span>
+          </button>
+
+          {#if edgesSectionOpen || normalizedQuery}
+            <div class="mt-0.5 space-y-0.5">
+              {#each filteredEdges as edge (edge.id)}
+                {@const selected = selectionHas(selection, 'edge', edge.id)}
+                {@const srcName = endpointLabel(edge.sourceId, edge.sourceKind)}
+                {@const tgtName = endpointLabel(edge.targetId, edge.targetKind)}
+                {@const edgeTitle = edge.label.trim()
+                  ? `${edge.label.trim()} · ${srcName} → ${tgtName}`
+                  : `${srcName} → ${tgtName}`}
+                <button
+                  type="button"
+                  onclick={(e) => onSelectItem({ kind: 'edge', id: edge.id }, e.shiftKey)}
+                  ondblclick={() => onFocusEdge?.(edge.id)}
+                  title={`${edgeTitle} (double-klik fokus)`}
+                  class={`w-full pl-5 pr-2 py-1 rounded-md text-xs flex items-center gap-1.5 text-left transition-colors cursor-pointer ${
+                    selected ? 'bg-indigo-50 text-indigo-900' : 'text-slate-600 hover:bg-slate-100/80'
+                  }`}
+                >
+                  <MoveUpRight class="w-3 h-3 shrink-0 text-slate-400" />
+                  <span class="truncate">{edgeTitle}</span>
+                </button>
+              {/each}
+            </div>
+          {/if}
+        </div>
+      {/if}
     {/if}
   </div>
 </div>

@@ -74,3 +74,37 @@ export function persistStencils(stencils: Stencil[]): boolean {
     return false;
   }
 }
+
+export function serializeStencils(stencils: Stencil[]): string {
+  return JSON.stringify(
+    {
+      app: 'infrasketch-stencils',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      stencils: stencils.slice(0, MAX_STENCILS),
+    },
+    null,
+    2
+  );
+}
+
+export function parseImportedStencils(raw: string): { ok: true; stencils: Stencil[] } | { ok: false; error: string } {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    const arr = Array.isArray(parsed)
+      ? parsed
+      : parsed && typeof parsed === 'object' && Array.isArray((parsed as Record<string, unknown>).stencils)
+        ? ((parsed as Record<string, unknown>).stencils as unknown[])
+        : null;
+    if (!arr) {
+      return { ok: false, error: 'File JSON stensil tidak valid.' };
+    }
+    const valid = parseStencils(JSON.stringify(arr));
+    if (valid.length === 0) {
+      return { ok: false, error: 'Tidak ada stensil valid yang ditemukan di file ini.' };
+    }
+    return { ok: true, stencils: valid };
+  } catch {
+    return { ok: false, error: 'File bukan format JSON stensil yang valid.' };
+  }
+}

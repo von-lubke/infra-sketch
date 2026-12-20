@@ -103,6 +103,7 @@
   }
 
   function commitTitle() {
+    if (!isEditingTitle) return;
     isEditingTitle = false;
     const trimmed = draftTitle.trim();
     if (trimmed && trimmed !== title) {

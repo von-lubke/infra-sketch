@@ -66,6 +66,7 @@ import { exportDiagramToJson, parseAndValidateDiagramJson, parseImportedFile } f
 import { type IacFormat, importIacYaml } from '../utils/iacImport';
 import {
   computeDiagramBounds,
+  computeEdgeGeometry,
   findSmallestContainingGroup,
   generateId,
   getEffectiveGroupBox,
@@ -73,8 +74,15 @@ import {
   randomSeed,
   snapValue,
 } from '../utils/geometry';
-import { applyGroupStackLayouts, computeGroupSummary } from '../utils/groupLayout';
-import { buildStencil, loadStencils, persistStencils, type Stencil } from './stencilStorage';
+import { applyGroupStackLayouts, computeGroupSummary, getVisibleDiagramState } from '../utils/groupLayout';
+import {
+  buildStencil,
+  loadStencils,
+  parseImportedStencils,
+  persistStencils,
+  serializeStencils,
+  type Stencil,
+} from './stencilStorage';
 import { applyTheme, loadInitialTheme, persistTheme, type ThemeMode } from './theme';
 import {
   createInitialHistoryState,
@@ -83,10 +91,12 @@ import {
 } from './history';
 import {
   buildDiagramRecord,
+  clearDraftBackup,
   deleteDiagramRecord,
   initializeLibrary,
   listDiagramRecords,
   saveDiagramRecord,
+  saveDraftBackup,
   setActiveDiagramId,
 } from './libraryStorage';
 
@@ -132,7 +142,9 @@ export class EditorStore {
   shortcutHelpOpen = $state(false);
   libraryOpen = $state(false);
   yamlImportModalOpen = $state(false);
+  commandPaletteOpen = $state(false);
   activeDiagramId = $state<string>('doc-default');
+  libraryReady = $state(false);
   libraryRecords = $state.raw<DiagramRecord[]>([]);
   stencils = $state.raw<Stencil[]>(loadStencils());
   theme = $state<ThemeMode>(loadInitialTheme());
@@ -144,8 +156,13 @@ export class EditorStore {
 
   canvasContainerEl: HTMLDivElement | null = null;
   private toastTimer: number | null = null;
+  private toastSeq = 0;
   private clipboardCache: ClipboardEnvelope | null = null;
   private activeCreatedAt = new Date().toISOString();
+  private bootDoc: DiagramDocument;
+  private lastPersistedDoc: DiagramDocument | null = null;
+  private persistQueue: Promise<void> = Promise.resolve();
+  private deletedDiagramIds = new Set<string>();
   private viewportAnim: {
     target: Viewport;
     centerX: number;
@@ -159,11 +176,19 @@ export class EditorStore {
     if (initialDoc) {
       this.history = createInitialHistoryState(initialDoc);
     }
+    this.bootDoc = this.history.present;
     this.clipboardCache = this.clipboardFallback;
     applyTheme(this.theme);
   }
 
   doc = $derived(this.history.present);
+  isModalOpen = $derived(
+    this.exportModalOpen ||
+      this.shortcutHelpOpen ||
+      this.libraryOpen ||
+      this.yamlImportModalOpen ||
+      this.commandPaletteOpen
+  );
   canUndo = $derived(this.history.past.length > 0);
   canRedo = $derived(this.history.future.length > 0);
 
@@ -190,8 +215,9 @@ export class EditorStore {
   );
 
   isSelectionLocked = $derived.by(() => {
-    if (this.selection.length === 0) return false;
-    return this.selection.every((s) => {
+    const lockable = this.selection.filter((s) => s.kind !== 'edge');
+    if (lockable.length === 0) return false;
+    return lockable.every((s) => {
       if (s.kind === 'node') return Boolean(this.doc.nodes.find((n) => n.id === s.id)?.locked);
       if (s.kind === 'group') return Boolean(this.doc.groups.find((g) => g.id === s.id)?.locked);
       if (s.kind === 'text') return Boolean(this.doc.texts.find((t) => t.id === s.id)?.locked);
@@ -312,7 +338,7 @@ export class EditorStore {
 
   showToast = (text: string, tone: 'neutral' | 'error' = 'neutral') => {
     if (this.toastTimer) window.clearTimeout(this.toastTimer);
-    this.toast = { id: Date.now(), text, tone };
+    this.toast = { id: ++this.toastSeq, text, tone };
     this.toastTimer = window.setTimeout(() => {
       this.toast = null;
     }, 3200);
@@ -599,6 +625,29 @@ export class EditorStore {
     this.commitBefore(beforeSnapshot);
   };
 
+  commitResize = (beforeSnapshot: DiagramDocument, kind: 'node' | 'group' | 'text', id: string) => {
+    this.setTransient((prev) => {
+      if (kind === 'group') {
+        const target = prev.groups.find((g) => g.id === id);
+        if (target && target.layout && target.layout !== 'free') {
+          const hasDirectChildren =
+            prev.groups.some((g) => g.parentId === id) ||
+            prev.nodes.some((n) => n.parentId === id) ||
+            prev.texts.some((t) => t.parentId === id);
+          if (hasDirectChildren) {
+            const detached: DiagramDocument = {
+              ...prev,
+              groups: prev.groups.map((g) => (g.id === id ? { ...g, layout: undefined } : g)),
+            };
+            return applyGroupStackLayouts(detached);
+          }
+        }
+      }
+      return applyGroupStackLayouts(prev);
+    });
+    this.commitBefore(beforeSnapshot);
+  };
+
   duplicateForDrag = (baseDoc: DiagramDocument, targetSelection: Selection) => {
     return cloneElements(baseDoc, targetSelection, { x: 0, y: 0 });
   };
@@ -769,6 +818,15 @@ export class EditorStore {
     }));
   };
 
+  bulkUpdateEdges = (patch: Partial<InfraEdge>) => {
+    const sel = this.selection;
+    if (!sel.some((s) => s.kind === 'edge')) return;
+    this.setDocument((prev) => ({
+      ...prev,
+      edges: prev.edges.map((e) => (selectionHas(sel, 'edge', e.id) ? { ...e, ...patch } : e)),
+    }));
+  };
+
   reorder = (direction: 'forward' | 'backward' | 'front' | 'back') => {
     if (this.selection.length === 0) return;
     const sel = this.selection;
@@ -912,6 +970,29 @@ export class EditorStore {
     this.animateViewportTo(targetViewport, rect.width / 2, rect.height / 2);
   };
 
+  focusEdge = (edgeId: string) => {
+    const edge = this.doc.edges.find((e) => e.id === edgeId);
+    if (!edge) return;
+    this.selection = [{ kind: 'edge', id: edge.id }];
+    const container = this.canvasContainerEl;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return;
+
+    const visible = getVisibleDiagramState(this.doc);
+    const src = visible.resolveVisibleEndpoint(edge.sourceId, edge.sourceKind);
+    const tgt = visible.resolveVisibleEndpoint(edge.targetId, edge.targetKind);
+    if (!src || !tgt) return;
+
+    const geom = computeEdgeGeometry(edge, src.box, tgt.box);
+    const targetViewport: Viewport = {
+      ...this.viewport,
+      panX: Math.round(rect.width / 2 - geom.midpoint.x * this.viewport.zoom),
+      panY: Math.round(rect.height / 2 - geom.midpoint.y * this.viewport.zoom),
+    };
+    this.animateViewportTo(targetViewport, rect.width / 2, rect.height / 2);
+  };
+
   selectedGroupHasChildren = $derived.by(() => {
     const grp = this.selectedGroup;
     if (!grp) return false;
@@ -936,8 +1017,18 @@ export class EditorStore {
 
     const minX = Math.min(...childBoxes.map((b) => b.x));
     const minY = Math.min(...childBoxes.map((b) => b.y));
-    const maxX = Math.max(...childBoxes.map((b) => b.x + b.width));
-    const maxY = Math.max(...childBoxes.map((b) => b.y + b.height));
+    const maxX = Math.max(
+      ...childBoxes.map((b) => {
+        const sExtra = 'stackCount' in b && b.stackCount && b.stackCount > 1 ? 10 : 0;
+        return b.x + b.width + sExtra;
+      })
+    );
+    const maxY = Math.max(
+      ...childBoxes.map((b) => {
+        const sExtra = 'stackCount' in b && b.stackCount && b.stackCount > 1 ? 10 : 0;
+        return b.y + b.height + sExtra;
+      })
+    );
     const padSide = 28;
     const padTop = 52;
     const padBottom = 28;
@@ -1012,6 +1103,45 @@ export class EditorStore {
     persistStencils(this.stencils);
   };
 
+  exportStencils = () => {
+    if (this.stencils.length === 0) return;
+    const json = serializeStencils(this.stencils);
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'infrasketch-stencils.json';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    this.showToast(`${this.stencils.length} stensil diekspor ke JSON.`);
+  };
+
+  importStencilsFile = async (file: File) => {
+    try {
+      const raw = await file.text();
+      const parsed = parseImportedStencils(raw);
+      if (!parsed.ok) {
+        this.showToast(parsed.error, 'error');
+        return;
+      }
+      const existingIds = new Set(this.stencils.map((s) => s.id));
+      const incoming = parsed.stencils.map((s) =>
+        existingIds.has(s.id) ? { ...s, id: generateId('stencil') } : s
+      );
+      const next = [...incoming, ...this.stencils].slice(0, 60);
+      this.stencils = next;
+      if (!persistStencils(next)) {
+        this.showToast('Stensil diimpor sementara, tetapi penyimpanan browser penuh.', 'error');
+      } else {
+        this.showToast(`${incoming.length} stensil berhasil diimpor.`);
+      }
+    } catch {
+      this.showToast('Gagal membaca file stensil.', 'error');
+    }
+  };
+
   insertStencil = (id: string, worldX?: number, worldY?: number) => {
     const stencil = this.stencils.find((s) => s.id === id);
     if (!stencil) return;
@@ -1047,47 +1177,127 @@ export class EditorStore {
     const { records, activeRecord } = await initializeLibrary(() =>
       ARCHITECTURE_TEMPLATES[0].build()
     );
+    const openedOtherBeforeInit = this.activeDiagramId !== 'doc-default';
+    if (openedOtherBeforeInit) {
+      this.libraryRecords = await listDiagramRecords();
+      this.libraryReady = true;
+      return;
+    }
+
+    const editedDuringBoot = this.history.present !== this.bootDoc;
     this.libraryRecords = records;
     this.activeDiagramId = activeRecord.id;
     this.activeCreatedAt = activeRecord.createdAt;
+    this.libraryReady = true;
+
+    if (editedDuringBoot) {
+      this.lastPersistedDoc = null;
+      void this.persistActiveDiagram();
+      return;
+    }
+
     this.history = createInitialHistoryState(activeRecord.doc);
+    this.lastPersistedDoc = activeRecord.doc;
     this.selection = [];
     this.toolMode = 'select';
     window.requestAnimationFrame(() => this.fitToView(activeRecord.doc));
   };
 
-  persistActiveDiagram = async () => {
-    const currentDoc: DiagramDocument = {
-      ...this.doc,
-      version: 2,
-      updatedAt: new Date().toISOString(),
-    };
+  flushSyncSave = () => {
     try {
+      const currentDoc = this.doc;
       localStorage.setItem(STORAGE_KEY, JSON.stringify(currentDoc));
+      if (
+        !this.deletedDiagramIds.has(this.activeDiagramId) &&
+        currentDoc !== this.lastPersistedDoc &&
+        (this.libraryReady || currentDoc !== this.bootDoc)
+      ) {
+        saveDraftBackup({
+          id: this.activeDiagramId,
+          createdAt: this.activeCreatedAt,
+          doc: {
+            ...currentDoc,
+            version: 2,
+            updatedAt: currentDoc.updatedAt || new Date().toISOString(),
+          },
+        });
+      }
     } catch {
-      // Ignore storage quota errors silently
+      // Ignore storage quota errors
     }
-    const record = buildDiagramRecord(currentDoc, this.activeDiagramId, this.activeCreatedAt);
-    await saveDiagramRecord(record);
-    setActiveDiagramId(record.id);
-    this.libraryRecords = await listDiagramRecords();
+  };
+
+  persistActiveDiagram = async () => {
+    const id = this.activeDiagramId;
+    const createdAt = this.activeCreatedAt;
+    const docSnap = this.doc;
+    if (!this.libraryReady && id === 'doc-default') return this.persistQueue;
+    if (this.deletedDiagramIds.has(id)) return this.persistQueue;
+
+    const run = async () => {
+      if (this.deletedDiagramIds.has(id)) return;
+      const currentDoc: DiagramDocument = {
+        ...docSnap,
+        version: 2,
+        updatedAt: docSnap.updatedAt || new Date().toISOString(),
+      };
+      if (id === this.activeDiagramId) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(currentDoc));
+        } catch {
+          // Ignore storage quota errors silently
+        }
+      }
+      const record = buildDiagramRecord(currentDoc, id, createdAt);
+      await saveDiagramRecord(record);
+      if (this.deletedDiagramIds.has(id)) {
+        await deleteDiagramRecord(id);
+        return;
+      }
+      if (id === this.activeDiagramId) {
+        if (this.doc === docSnap) {
+          this.lastPersistedDoc = docSnap;
+          clearDraftBackup(id);
+        }
+        setActiveDiagramId(record.id);
+      }
+      this.libraryRecords = await listDiagramRecords();
+    };
+
+    this.persistQueue = this.persistQueue.then(run, run);
+    return this.persistQueue;
   };
 
   openNewDiagramRecord = async (nextDoc: DiagramDocument, toastText?: string) => {
-    await this.persistActiveDiagram();
+    if (this.libraryReady) {
+      await this.persistActiveDiagram();
+    } else {
+      await this.persistQueue;
+    }
     const record = buildDiagramRecord({
       ...nextDoc,
       version: 2,
       updatedAt: new Date().toISOString(),
     });
-    await saveDiagramRecord(record);
+    const run = async () => {
+      await saveDiagramRecord(record);
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(record.doc));
+      } catch {
+        // Ignore storage quota errors
+      }
+      setActiveDiagramId(record.id);
+      clearDraftBackup();
+      this.libraryRecords = await listDiagramRecords();
+    };
     this.activeDiagramId = record.id;
     this.activeCreatedAt = record.createdAt;
-    setActiveDiagramId(record.id);
     this.history = createInitialHistoryState(record.doc);
+    this.lastPersistedDoc = record.doc;
     this.selection = [];
     this.toolMode = 'select';
-    this.libraryRecords = await listDiagramRecords();
+    this.persistQueue = this.persistQueue.then(run, run);
+    await this.persistQueue;
     window.requestAnimationFrame(() => this.fitToView(record.doc));
     if (toastText) this.showToast(toastText);
   };
@@ -1097,14 +1307,24 @@ export class EditorStore {
       this.libraryOpen = false;
       return;
     }
-    await this.persistActiveDiagram();
+    if (this.libraryReady) {
+      await this.persistActiveDiagram();
+    } else {
+      await this.persistQueue;
+    }
     const records = await listDiagramRecords();
     const target = records.find((r) => r.id === id);
     if (!target) return;
     this.activeDiagramId = target.id;
     this.activeCreatedAt = target.createdAt;
     setActiveDiagramId(target.id);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(target.doc));
+    } catch {
+      // Ignore
+    }
     this.history = createInitialHistoryState(target.doc);
+    this.lastPersistedDoc = target.doc;
     this.selection = [];
     this.toolMode = 'select';
     this.libraryRecords = records;
@@ -1126,7 +1346,11 @@ export class EditorStore {
   };
 
   duplicateDiagram = async (id: string) => {
-    await this.persistActiveDiagram();
+    if (this.libraryReady) {
+      await this.persistActiveDiagram();
+    } else {
+      await this.persistQueue;
+    }
     const records = await listDiagramRecords();
     const target = records.find((r) => r.id === id);
     if (!target) return;
@@ -1137,8 +1361,19 @@ export class EditorStore {
   };
 
   deleteDiagram = async (id: string) => {
-    await deleteDiagramRecord(id);
-    const remaining = await listDiagramRecords();
+    this.deletedDiagramIds.add(id);
+    clearDraftBackup(id);
+    const run = async () => {
+      await deleteDiagramRecord(id);
+      return listDiagramRecords();
+    };
+    const nextQueue = this.persistQueue.then(run, run);
+    this.persistQueue = nextQueue.then(
+      () => undefined,
+      () => undefined
+    );
+    const remaining = await nextQueue;
+
     if (remaining.length === 0) {
       const blankDoc: DiagramDocument = {
         version: 2,
@@ -1154,7 +1389,13 @@ export class EditorStore {
       this.activeDiagramId = first.id;
       this.activeCreatedAt = first.createdAt;
       setActiveDiagramId(first.id);
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(first.doc));
+      } catch {
+        // Ignore
+      }
       this.history = createInitialHistoryState(first.doc);
+      this.lastPersistedDoc = first.doc;
       this.libraryRecords = [first];
       this.selection = [];
       this.showToast('Diagram dihapus.');
@@ -1167,7 +1408,13 @@ export class EditorStore {
       this.activeDiagramId = next.id;
       this.activeCreatedAt = next.createdAt;
       setActiveDiagramId(next.id);
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(next.doc));
+      } catch {
+        // Ignore
+      }
       this.history = createInitialHistoryState(next.doc);
+      this.lastPersistedDoc = next.doc;
       this.selection = [];
       window.requestAnimationFrame(() => this.fitToView(next.doc));
     }
@@ -1216,9 +1463,13 @@ export class EditorStore {
         this.showToast(result.error, 'error');
         return;
       }
+      const warnSuffix =
+        result.warnings && result.warnings.length > 0
+          ? ` (${result.warnings.length} peringatan: ${result.warnings[0]})`
+          : '';
       await this.openNewDiagramRecord(
         result.doc,
-        `Diagram "${result.doc.title}" (${result.sourceLabel}) berhasil diimpor.`
+        `Diagram "${result.doc.title}" (${result.sourceLabel}) berhasil diimpor.${warnSuffix}`
       );
     } catch {
       this.showToast('Gagal membaca file yang dipilih.', 'error');
@@ -1234,20 +1485,37 @@ export class EditorStore {
     format: IacFormat,
     direction: LayoutDirection,
     title?: string
-  ): { ok: true } | { ok: false; error: string } => {
+  ): { ok: true; warnings: string[] } | { ok: false; error: string } => {
     const res = importIacYaml(yamlText, { format, direction, title });
     if (!res.ok) return { ok: false, error: res.error };
     const fmtLabel = res.detectedFormat === 'k8s' ? 'Kubernetes YAML' : 'Docker Compose';
-    void this.openNewDiagramRecord(res.doc, `${fmtLabel} "${res.doc.title}" berhasil diimpor.`);
-    return { ok: true };
+    const warnSuffix =
+      res.warnings.length > 0 ? ` (${res.warnings.length} peringatan)` : '';
+    void this.openNewDiagramRecord(
+      res.doc,
+      `${fmtLabel} "${res.doc.title}" berhasil diimpor.${warnSuffix}`
+    );
+    return { ok: true, warnings: res.warnings };
   };
 
   handleGlobalKeyDown = (e: KeyboardEvent) => {
+    const meta = e.metaKey || e.ctrlKey;
+    const key = e.key.toLowerCase();
+
+    if (meta && !e.altKey && key === 'k') {
+      e.preventDefault();
+      if (!this.exportModalOpen && !this.shortcutHelpOpen && !this.libraryOpen && !this.yamlImportModalOpen) {
+        this.commandPaletteOpen = !this.commandPaletteOpen;
+      }
+      return;
+    }
+
     if (
       this.exportModalOpen ||
       this.shortcutHelpOpen ||
       this.libraryOpen ||
-      this.yamlImportModalOpen
+      this.yamlImportModalOpen ||
+      this.commandPaletteOpen
     ) {
       return;
     }
@@ -1260,9 +1528,6 @@ export class EditorStore {
         target.tagName === 'SELECT' ||
         target.isContentEditable);
     if (isEditing) return;
-
-    const meta = e.metaKey || e.ctrlKey;
-    const key = e.key.toLowerCase();
 
     if (meta && e.altKey && key === 'c') {
       e.preventDefault();
@@ -1315,6 +1580,11 @@ export class EditorStore {
       if (key === 'l') {
         e.preventDefault();
         this.toggleLock();
+        return;
+      }
+      if (key === 's') {
+        e.preventDefault();
+        this.exportJson();
         return;
       }
       if (e.key === '=' || e.key === '+') {
@@ -1380,11 +1650,11 @@ export class EditorStore {
     }
 
     if (!meta && !e.altKey) {
-      if (key === 'v') this.toolMode = 'select';
-      else if (key === 'h') this.toolMode = 'pan';
-      else if (key === 'c') this.toolMode = 'connect';
-      else if (key === 't') this.toolMode = 'text';
-      else if (key === 'g') this.quickAddGroup(CATALOG_GROUPS[0]);
+      if (!e.shiftKey && key === 'v') this.toolMode = 'select';
+      else if (!e.shiftKey && key === 'h') this.toolMode = 'pan';
+      else if (!e.shiftKey && key === 'c') this.toolMode = 'connect';
+      else if (!e.shiftKey && key === 't') this.toolMode = 'text';
+      else if (!e.shiftKey && key === 'g') this.quickAddGroup(CATALOG_GROUPS[0]);
       else if (e.key === ']') this.reorder(e.shiftKey ? 'front' : 'forward');
       else if (e.key === '[') this.reorder(e.shiftKey ? 'back' : 'backward');
       else if (e.key === '?') this.shortcutHelpOpen = !this.shortcutHelpOpen;

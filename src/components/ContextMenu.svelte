@@ -3,6 +3,7 @@
   import ArrowUpToLine from '@lucide/svelte/icons/arrow-up-to-line';
   import Clipboard from '@lucide/svelte/icons/clipboard';
   import Copy from '@lucide/svelte/icons/copy';
+  import LayoutGrid from '@lucide/svelte/icons/layout-grid';
   import Lock from '@lucide/svelte/icons/lock';
   import Maximize2 from '@lucide/svelte/icons/maximize-2';
   import Paintbrush from '@lucide/svelte/icons/paintbrush';
@@ -34,6 +35,7 @@
     onToggleLock: () => void;
     onSelectAll: () => void;
     onFitToView: () => void;
+    onAutoLayout?: (direction: 'LR' | 'TB') => void;
     onDelete: () => void;
   }
 
@@ -59,6 +61,7 @@
     onToggleLock,
     onSelectAll,
     onFitToView,
+    onAutoLayout,
     onDelete,
   }: Props = $props();
 
@@ -311,6 +314,35 @@
           Paskan ke Layar
         </span>
       </button>
+      {#if onAutoLayout}
+        <div class="my-1 border-t border-slate-100"></div>
+        <button
+          type="button"
+          onclick={() => {
+            onAutoLayout('LR');
+            onClose();
+          }}
+          class={itemClass}
+        >
+          <span class="flex items-center gap-2">
+            <LayoutGrid class="w-3.5 h-3.5 text-slate-500" />
+            Rapikan (Kiri → Kanan)
+          </span>
+        </button>
+        <button
+          type="button"
+          onclick={() => {
+            onAutoLayout('TB');
+            onClose();
+          }}
+          class={itemClass}
+        >
+          <span class="flex items-center gap-2">
+            <LayoutGrid class="w-3.5 h-3.5 text-slate-500" />
+            Rapikan (Atas → Bawah)
+          </span>
+        </button>
+      {/if}
     {/if}
   </div>
 {/if}

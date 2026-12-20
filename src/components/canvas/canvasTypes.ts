@@ -80,6 +80,18 @@ export function isTypingInInput(target: EventTarget | null): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
 }
 
+export function shouldIgnoreSpacePan(target: EventTarget | null): boolean {
+  if (isTypingInInput(target)) return true;
+  if (!(target instanceof Element)) return false;
+  const tag = target.tagName;
+  if (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY') return true;
+  return Boolean(
+    target.closest(
+      'button, a, summary, [role="button"], [role="tab"], [role="checkbox"], [role="radio"], [role="menuitem"], [aria-modal="true"]'
+    )
+  );
+}
+
 export function computeResizedBox(
   corner: ResizeCorner,
   originX: number,

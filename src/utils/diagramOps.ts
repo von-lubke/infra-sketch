@@ -16,6 +16,7 @@ import {
   randomSeed,
 } from './geometry';
 import { applyGroupStackLayouts } from './groupLayout';
+import { normalizeStackCount } from './roughSvg';
 
 export interface ClipboardEnvelope {
   app: 'infrasketch-clipboard';
@@ -39,10 +40,24 @@ export function toggleSelectionItem(selection: Selection, item: SelectionItem): 
 
 export function deleteSelection(doc: DiagramDocument, selection: Selection): DiagramDocument {
   if (selection.length === 0) return doc;
-  const delNodes = new Set(selection.filter((s) => s.kind === 'node').map((s) => s.id));
-  const delGroups = new Set(selection.filter((s) => s.kind === 'group').map((s) => s.id));
-  const delTexts = new Set(selection.filter((s) => s.kind === 'text').map((s) => s.id));
+  const lockedGroupIds = new Set(doc.groups.filter((g) => g.locked).map((g) => g.id));
+  const lockedNodeIds = new Set(doc.nodes.filter((n) => n.locked).map((n) => n.id));
+  const lockedTextIds = new Set(doc.texts.filter((t) => t.locked).map((t) => t.id));
+
+  const delNodes = new Set(
+    selection.filter((s) => s.kind === 'node' && !lockedNodeIds.has(s.id)).map((s) => s.id)
+  );
+  const delGroups = new Set(
+    selection.filter((s) => s.kind === 'group' && !lockedGroupIds.has(s.id)).map((s) => s.id)
+  );
+  const delTexts = new Set(
+    selection.filter((s) => s.kind === 'text' && !lockedTextIds.has(s.id)).map((s) => s.id)
+  );
   const delEdges = new Set(selection.filter((s) => s.kind === 'edge').map((s) => s.id));
+
+  if (delNodes.size === 0 && delGroups.size === 0 && delTexts.size === 0 && delEdges.size === 0) {
+    return doc;
+  }
 
   const remainingGroups = doc.groups
     .filter((g) => !delGroups.has(g.id))
@@ -319,11 +334,20 @@ export function pasteClipboardEnvelope(
       seed: randomSeed(),
     }));
 
+  const newGroupIds = new Set(newGroups.map((g) => g.id));
   const pastedSelection: Selection = [
-    ...newGroups.map((g) => ({ kind: 'group' as const, id: g.id })),
-    ...newNodes.map((n) => ({ kind: 'node' as const, id: n.id })),
-    ...newTexts.map((t) => ({ kind: 'text' as const, id: t.id })),
+    ...newGroups.filter((g) => !g.parentId || !newGroupIds.has(g.parentId)).map((g) => ({ kind: 'group' as const, id: g.id })),
+    ...newNodes.filter((n) => !n.parentId || !newGroupIds.has(n.parentId)).map((n) => ({ kind: 'node' as const, id: n.id })),
+    ...newTexts.filter((t) => !t.parentId || !newGroupIds.has(t.parentId)).map((t) => ({ kind: 'text' as const, id: t.id })),
   ];
+  const finalPastedSelection =
+    pastedSelection.length > 0
+      ? pastedSelection
+      : [
+          ...newGroups.map((g) => ({ kind: 'group' as const, id: g.id })),
+          ...newNodes.map((n) => ({ kind: 'node' as const, id: n.id })),
+          ...newTexts.map((t) => ({ kind: 'text' as const, id: t.id })),
+        ];
 
   const mergedDoc: DiagramDocument = {
     ...doc,
@@ -334,8 +358,8 @@ export function pasteClipboardEnvelope(
   };
 
   return {
-    nextDoc: reconcileContainment(mergedDoc, pastedSelection),
-    pastedSelection,
+    nextDoc: reconcileContainment(mergedDoc, finalPastedSelection),
+    pastedSelection: finalPastedSelection,
   };
 }
 
@@ -502,18 +526,28 @@ export function reparentElement(
     itemBox = t;
   }
 
-  // If moving into a free-layout parent and item lies outside, move it inside & expand parent
+  // If moving into a free-layout parent and item lies outside, move it inside & expand parent (plus ancestors)
   if (nextParent && itemBox) {
     const parentGrp = groups.find((g) => g.id === nextParent);
-    if (parentGrp && (!parentGrp.layout || parentGrp.layout === 'free')) {
+    if (parentGrp && !parentGrp.locked && (!parentGrp.layout || parentGrp.layout === 'free')) {
       const padSide = 28;
       const padTop = 52;
       const padBottom = 28;
+      const itemStackExtra =
+        kind === 'group'
+          ? normalizeStackCount((itemBox as InfraGroup).stackCount) > 1
+            ? 10
+            : 0
+          : kind === 'node'
+            ? normalizeStackCount((itemBox as InfraNode).stackCount) > 1
+              ? 10
+              : 0
+            : 0;
       const alreadyInside =
         itemBox.x >= parentGrp.x + 12 &&
         itemBox.y >= parentGrp.y + 38 &&
-        itemBox.x + itemBox.width <= parentGrp.x + parentGrp.width - 12 &&
-        itemBox.y + itemBox.height <= parentGrp.y + parentGrp.height - 12;
+        itemBox.x + itemBox.width + itemStackExtra <= parentGrp.x + parentGrp.width - 12 &&
+        itemBox.y + itemBox.height + itemStackExtra <= parentGrp.y + parentGrp.height - 12;
 
       if (!alreadyInside) {
         const siblingBoxes = [
@@ -524,7 +558,13 @@ export function reparentElement(
         const targetX = parentGrp.x + padSide;
         const targetY =
           siblingBoxes.length > 0
-            ? Math.max(...siblingBoxes.map((b) => b.y + b.height)) + 20
+            ? Math.max(
+                ...siblingBoxes.map((b) => {
+                  const sExtra =
+                    'stackCount' in b && normalizeStackCount(b.stackCount) > 1 ? 10 : 0;
+                  return b.y + b.height + sExtra;
+                })
+              ) + 20
             : parentGrp.y + padTop;
         const dx = Math.round(targetX - itemBox.x);
         const dy = Math.round(targetY - itemBox.y);
@@ -540,8 +580,8 @@ export function reparentElement(
           texts = texts.map((t) => (t.id === id ? { ...t, x: t.x + dx, y: t.y + dy } : t));
         }
 
-        const movedRight = targetX + itemBox.width + padSide;
-        const movedBottom = targetY + itemBox.height + padBottom;
+        const movedRight = targetX + itemBox.width + itemStackExtra + padSide;
+        const movedBottom = targetY + itemBox.height + itemStackExtra + padBottom;
         groups = groups.map((g) =>
           g.id === nextParent
             ? {
@@ -551,6 +591,21 @@ export function reparentElement(
               }
             : g
         );
+
+        // Expand unlocked ancestor groups if the resized parent now extends beyond them
+        let childGrp = groups.find((g) => g.id === nextParent);
+        const visited = new Set<string>();
+        while (childGrp?.parentId && !visited.has(childGrp.parentId)) {
+          visited.add(childGrp.parentId);
+          const anc = groups.find((g) => g.id === childGrp!.parentId);
+          if (!anc || anc.locked) break;
+          const childExtra = normalizeStackCount(childGrp.stackCount) > 1 ? 10 : 0;
+          const reqW = Math.max(anc.width, childGrp.x + childGrp.width + childExtra + padSide - anc.x);
+          const reqH = Math.max(anc.height, childGrp.y + childGrp.height + childExtra + padBottom - anc.y);
+          if (reqW === anc.width && reqH === anc.height) break;
+          groups = groups.map((g) => (g.id === anc.id ? { ...g, width: reqW, height: reqH } : g));
+          childGrp = groups.find((g) => g.id === anc.id);
+        }
       }
     }
   }

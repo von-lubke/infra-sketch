@@ -37,6 +37,7 @@
   import { GROUP_LAYOUT_LABELS } from '../utils/groupLayout';
   import { normalizeStackCount } from '../utils/roughSvg';
   import type {
+    AnchorSide,
     ArrowHeadMode,
     ColorTheme,
     EdgeRouting,
@@ -75,6 +76,7 @@
     ) => void;
     onFitGroupToChildren?: (groupId: string) => void;
     onBulkSetColor: (color: ColorTheme) => void;
+    onBulkUpdateEdges?: (patch: Partial<InfraEdge>) => void;
     onReorder: (direction: 'forward' | 'backward' | 'front' | 'back') => void;
     onAlign?: (mode: AlignMode) => void;
     onDistribute?: (axis: DistributeAxis) => void;
@@ -108,6 +110,7 @@
     onReparentItem,
     onFitGroupToChildren,
     onBulkSetColor,
+    onBulkUpdateEdges,
     onReorder,
     onAlign,
     onDistribute,
@@ -125,8 +128,15 @@
   const LINE_STYLES: Array<'solid' | 'dashed'> = ['solid', 'dashed'];
   const ROUTING_MODES: EdgeRouting[] = ['curved', 'straight', 'orthogonal'];
   const ARROW_HEAD_MODES: ArrowHeadMode[] = ['end', 'both', 'none'];
+  const ANCHOR_OPTIONS: Array<{ value: AnchorSide; label: string }> = [
+    { value: 'top', label: 'Atas' },
+    { value: 'right', label: 'Kanan' },
+    { value: 'bottom', label: 'Bawah' },
+    { value: 'left', label: 'Kiri' },
+  ];
 
   const isMulti = $derived(selection.length > 1);
+  const selectedEdgeCount = $derived(selection.filter((s) => s.kind === 'edge').length);
   const heading = $derived(
     isMulti
       ? `${selection.length} Elemen Dipilih`
@@ -169,11 +179,49 @@
     );
   });
 
+  let stackDraft = $state('1');
+  const activeStackTarget = $derived<{ kind: 'node' | 'group'; id: string; count: number } | null>(
+    !isMulti && selectedNode
+      ? { kind: 'node', id: selectedNode.id, count: normalizeStackCount(selectedNode.stackCount) }
+      : !isMulti && selectedGroup
+        ? { kind: 'group', id: selectedGroup.id, count: normalizeStackCount(selectedGroup.stackCount) }
+        : null
+  );
+
+  $effect(() => {
+    if (activeStackTarget) {
+      stackDraft = String(activeStackTarget.count);
+    }
+  });
+
   function updateStackCount(target: 'node' | 'group', id: string, rawCount: number) {
     const count = normalizeStackCount(rawCount);
     const patch = { stackCount: count > 1 ? count : undefined };
     if (target === 'node') onUpdateNode(id, patch);
     else onUpdateGroup(id, patch);
+    stackDraft = String(count);
+  }
+
+  function commitStackDraft(target: 'node' | 'group', id: string, currentCount: number) {
+    const parsed = Number.parseInt(stackDraft.trim(), 10);
+    if (Number.isFinite(parsed) && parsed >= 1) {
+      updateStackCount(target, id, parsed);
+    } else {
+      stackDraft = String(currentCount);
+    }
+  }
+
+  function commitNumericField(
+    rawValue: string,
+    min: number | undefined,
+    fallback: number,
+    apply: (val: number) => void
+  ) {
+    const parsed = Number(rawValue);
+    if (!Number.isFinite(parsed)) return;
+    const rounded = Math.round(parsed);
+    const next = min !== undefined ? Math.max(min, rounded) : rounded;
+    if (next !== Math.round(fallback)) apply(next);
   }
 
   function handleColorSelect(color: ColorTheme) {
@@ -191,13 +239,82 @@
   }
 </script>
 
+{#snippet geometryFields(
+  idPrefix: string,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  minW: number,
+  minH: number,
+  disabled: boolean,
+  onPatch: (patch: { x?: number; y?: number; width?: number; height?: number }) => void
+)}
+  <div class="space-y-1.5">
+    <span class="block text-xs font-medium text-slate-700">Posisi & Ukuran (px)</span>
+    <div class="grid grid-cols-2 gap-1.5">
+      <label class="flex items-center gap-1.5 px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg text-[11px]">
+        <span class="font-mono text-slate-400">X</span>
+        <input
+          id={`${idPrefix}-x`}
+          type="number"
+          step={1}
+          value={Math.round(x)}
+          {disabled}
+          onchange={(e) => commitNumericField(e.currentTarget.value, undefined, x, (val) => onPatch({ x: val }))}
+          class="w-full min-w-0 bg-transparent font-mono text-slate-900 focus:outline-none disabled:opacity-50"
+        />
+      </label>
+      <label class="flex items-center gap-1.5 px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg text-[11px]">
+        <span class="font-mono text-slate-400">Y</span>
+        <input
+          id={`${idPrefix}-y`}
+          type="number"
+          step={1}
+          value={Math.round(y)}
+          {disabled}
+          onchange={(e) => commitNumericField(e.currentTarget.value, undefined, y, (val) => onPatch({ y: val }))}
+          class="w-full min-w-0 bg-transparent font-mono text-slate-900 focus:outline-none disabled:opacity-50"
+        />
+      </label>
+      <label class="flex items-center gap-1.5 px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg text-[11px]">
+        <span class="font-mono text-slate-400">L</span>
+        <input
+          id={`${idPrefix}-w`}
+          type="number"
+          min={minW}
+          step={1}
+          value={Math.round(width)}
+          {disabled}
+          onchange={(e) => commitNumericField(e.currentTarget.value, minW, width, (val) => onPatch({ width: val }))}
+          class="w-full min-w-0 bg-transparent font-mono text-slate-900 focus:outline-none disabled:opacity-50"
+        />
+      </label>
+      <label class="flex items-center gap-1.5 px-2 py-1 bg-slate-50 border border-slate-200 rounded-lg text-[11px]">
+        <span class="font-mono text-slate-400">T</span>
+        <input
+          id={`${idPrefix}-h`}
+          type="number"
+          min={minH}
+          step={1}
+          value={Math.round(height)}
+          {disabled}
+          onchange={(e) => commitNumericField(e.currentTarget.value, minH, height, (val) => onPatch({ height: val }))}
+          class="w-full min-w-0 bg-transparent font-mono text-slate-900 focus:outline-none disabled:opacity-50"
+        />
+      </label>
+    </div>
+  </div>
+{/snippet}
+
 {#snippet stackCountField(
   targetKind: 'node' | 'group',
   id: string,
   rawCount: number | undefined,
   inputId: string,
   decLabel: string,
-  incLabel: string
+  incLabel: string,
+  disabled = false
 )}
   {@const count = normalizeStackCount(rawCount)}
   <div class="space-y-2">
@@ -211,7 +328,7 @@
       <button
         type="button"
         aria-label={decLabel}
-        disabled={count <= 1}
+        disabled={disabled || count <= 1}
         onclick={() => updateStackCount(targetKind, id, count - 1)}
         class="w-8 h-8 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center text-slate-700 cursor-pointer"
       >
@@ -219,20 +336,30 @@
       </button>
       <input
         id={inputId}
-        type="number"
-        min={1}
-        max={99}
-        value={count}
+        type="text"
+        inputmode="numeric"
+        value={stackDraft}
+        {disabled}
         oninput={(e) => {
-          const val = Number(e.currentTarget.value);
-          if (Number.isFinite(val)) updateStackCount(targetKind, id, val);
+          const raw = e.currentTarget.value.replace(/[^0-9]/g, '').slice(0, 2);
+          stackDraft = raw;
+          if (raw) {
+            const val = Number.parseInt(raw, 10);
+            if (Number.isFinite(val) && val >= 1 && val <= 99) {
+              updateStackCount(targetKind, id, val);
+            }
+          }
         }}
-        class="w-full h-8 px-2 text-center text-xs font-mono text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-500 focus:bg-white"
+        onblur={() => commitStackDraft(targetKind, id, count)}
+        onkeydown={(e) => {
+          if (e.key === 'Enter') commitStackDraft(targetKind, id, count);
+        }}
+        class="w-full h-8 px-2 text-center text-xs font-mono text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-500 focus:bg-white disabled:opacity-50"
       />
       <button
         type="button"
         aria-label={incLabel}
-        disabled={count >= 99}
+        disabled={disabled || count >= 99}
         onclick={() => updateStackCount(targetKind, id, count + 1)}
         class="w-8 h-8 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center text-slate-700 cursor-pointer"
       >
@@ -243,8 +370,9 @@
       {#each STACK_PRESETS as preset (preset)}
         <button
           type="button"
+          {disabled}
           onclick={() => updateStackCount(targetKind, id, preset)}
-          class={`py-1 text-[11px] font-mono font-medium rounded-md transition-colors cursor-pointer ${
+          class={`py-1 text-[11px] font-mono font-medium rounded-md transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
             count === preset ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
@@ -309,6 +437,7 @@
             id="node-label-input"
             type="text"
             value={selectedNode.label}
+            disabled={Boolean(selectedNode.locked)}
             oninput={(e) =>
               selectedNode &&
               onUpdateNode(
@@ -317,7 +446,7 @@
                 `node:${selectedNode.id}:label`
               )}
             placeholder="Nama komponen..."
-            class="w-full px-3 py-2 text-xs text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-500 focus:bg-white transition-colors"
+            class="w-full px-3 py-2 text-xs text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-500 focus:bg-white disabled:opacity-60 transition-colors"
           />
         </div>
 
@@ -329,6 +458,7 @@
             id="node-sublabel-input"
             type="text"
             value={selectedNode.sublabel}
+            disabled={Boolean(selectedNode.locked)}
             oninput={(e) =>
               selectedNode &&
               onUpdateNode(
@@ -337,7 +467,7 @@
                 `node:${selectedNode.id}:sublabel`
               )}
             placeholder="Misal: t3.medium, Port 5432"
-            class="w-full px-3 py-2 text-xs font-mono text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-500 focus:bg-white transition-colors"
+            class="w-full px-3 py-2 text-xs font-mono text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-500 focus:bg-white disabled:opacity-60 transition-colors"
           />
         </div>
 
@@ -347,7 +477,20 @@
           selectedNode.stackCount,
           'node-stack-input',
           'Kurangi replica node',
-          'Tambah replica node'
+          'Tambah replica node',
+          Boolean(selectedNode.locked)
+        )}
+
+        {@render geometryFields(
+          'node',
+          selectedNode.x,
+          selectedNode.y,
+          selectedNode.width,
+          selectedNode.height,
+          110,
+          60,
+          Boolean(selectedNode.locked),
+          (patch) => selectedNode && onUpdateNode(selectedNode.id, patch)
         )}
 
         {#if groups.length > 0 && onReparentItem && !selectedNode.locked}
@@ -376,17 +519,18 @@
           <div class="grid grid-cols-6 gap-1.5">
             {#each ICON_KEYS as key (key)}
               {@const active = selectedNode.iconKey === key}
-              <button
-                type="button"
-                title={ICON_LABELS[key] ?? key}
-                aria-label={`Pilih ikon ${ICON_LABELS[key] ?? key}`}
-                onclick={() => selectedNode && onUpdateNode(selectedNode.id, { iconKey: key })}
-                class={`h-8 rounded-md border flex items-center justify-center transition-colors cursor-pointer ${
-                  active
-                    ? 'bg-indigo-50 border-indigo-500 text-indigo-700'
-                    : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                }`}
-              >
+                <button
+                  type="button"
+                  disabled={Boolean(selectedNode.locked)}
+                  title={ICON_LABELS[key] ?? key}
+                  aria-label={`Pilih ikon ${ICON_LABELS[key] ?? key}`}
+                  onclick={() => selectedNode && onUpdateNode(selectedNode.id, { iconKey: key })}
+                  class={`h-8 rounded-md border flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                    active
+                      ? 'bg-indigo-50 border-indigo-500 text-indigo-700'
+                      : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                  }`}
+                >
                 <InfraIcon iconKey={key} size={15} />
               </button>
             {/each}
@@ -403,10 +547,11 @@
           <select
             id="group-kind-select"
             value={selectedGroup.kind}
+            disabled={Boolean(selectedGroup.locked)}
             onchange={(e) =>
               selectedGroup &&
               onUpdateGroup(selectedGroup.id, { kind: e.currentTarget.value as GroupKind })}
-            class="w-full px-3 py-2 text-xs text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-500 focus:bg-white transition-colors"
+            class="w-full px-3 py-2 text-xs text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-500 focus:bg-white disabled:opacity-60 transition-colors"
           >
             {#each CATALOG_GROUPS as grpOpt (grpOpt.kind)}
               <option value={grpOpt.kind}>{grpOpt.label}</option>
@@ -422,6 +567,7 @@
             id="group-label-input"
             type="text"
             value={selectedGroup.label}
+            disabled={Boolean(selectedGroup.locked)}
             oninput={(e) =>
               selectedGroup &&
               onUpdateGroup(
@@ -430,7 +576,7 @@
                 `group:${selectedGroup.id}:label`
               )}
             placeholder="Misal: Production VPC / Pod"
-            class="w-full px-3 py-2 text-xs text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-500 focus:bg-white transition-colors"
+            class="w-full px-3 py-2 text-xs text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-500 focus:bg-white disabled:opacity-60 transition-colors"
           />
         </div>
 
@@ -442,6 +588,7 @@
             id="group-meta-input"
             type="text"
             value={selectedGroup.meta}
+            disabled={Boolean(selectedGroup.locked)}
             oninput={(e) =>
               selectedGroup &&
               onUpdateGroup(
@@ -450,7 +597,7 @@
                 `group:${selectedGroup.id}:meta`
               )}
             placeholder="Misal: 10.0.1.0/24 atau prod"
-            class="w-full px-3 py-2 text-xs font-mono text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-500 focus:bg-white transition-colors"
+            class="w-full px-3 py-2 text-xs font-mono text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-500 focus:bg-white disabled:opacity-60 transition-colors"
           />
         </div>
 
@@ -460,8 +607,23 @@
           selectedGroup.stackCount,
           'group-stack-input',
           'Kurangi replica container',
-          'Tambah replica container'
+          'Tambah replica container',
+          Boolean(selectedGroup.locked)
         )}
+
+        {#if !selectedGroup.collapsed}
+          {@render geometryFields(
+            'group',
+            selectedGroup.x,
+            selectedGroup.y,
+            selectedGroup.width,
+            selectedGroup.height,
+            160,
+            120,
+            Boolean(selectedGroup.locked),
+            (patch) => selectedGroup && onUpdateGroup(selectedGroup.id, patch)
+          )}
+        {/if}
 
         {#if onSetGroupLayout}
           <div class="space-y-2">
@@ -471,8 +633,9 @@
                 {@const active = (selectedGroup.layout ?? 'free') === mode}
                 <button
                   type="button"
+                  disabled={Boolean(selectedGroup.locked)}
                   onclick={() => selectedGroup && onSetGroupLayout(selectedGroup.id, mode)}
-                  class={`py-1.5 text-[11px] font-medium rounded-md transition-colors cursor-pointer px-2 ${
+                  class={`py-1.5 text-[11px] font-medium rounded-md transition-colors cursor-pointer px-2 disabled:opacity-50 disabled:cursor-not-allowed ${
                     active ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
@@ -555,6 +718,7 @@
             id="text-content-input"
             rows={4}
             value={selectedText.text}
+            disabled={Boolean(selectedText.locked)}
             oninput={(e) =>
               selectedText &&
               onUpdateText(
@@ -563,7 +727,7 @@
                 `text:${selectedText.id}:text`
               )}
             placeholder="Tulis catatan arsitektur..."
-            class="w-full px-3 py-2 text-xs text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-500 focus:bg-white transition-colors resize-y"
+            class="w-full px-3 py-2 text-xs text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-500 focus:bg-white disabled:opacity-60 transition-colors resize-y"
           ></textarea>
         </div>
 
@@ -573,8 +737,9 @@
             {#each TEXT_VARIANTS as variant (variant)}
               <button
                 type="button"
+                disabled={Boolean(selectedText.locked)}
                 onclick={() => selectedText && onUpdateText(selectedText.id, { variant })}
-                class={`py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                class={`py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                   selectedText.variant === variant
                     ? 'bg-white text-slate-900 shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -585,6 +750,18 @@
             {/each}
           </div>
         </div>
+
+        {@render geometryFields(
+          'text',
+          selectedText.x,
+          selectedText.y,
+          selectedText.width,
+          selectedText.height,
+          100,
+          44,
+          Boolean(selectedText.locked),
+          (patch) => selectedText && onUpdateText(selectedText.id, patch)
+        )}
       {/if}
 
       <!-- Single Edge Fields -->
@@ -696,6 +873,101 @@
             <ArrowLeftRight class="w-3.5 h-3.5" />
             <span>Balik Arah Koneksi</span>
           </button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2">
+          <div class="space-y-1">
+            <label for="edge-src-anchor" class="block text-[11px] font-medium text-slate-700">
+              Anchor Awal
+            </label>
+            <select
+              id="edge-src-anchor"
+              value={selectedEdge.sourceAnchor}
+              onchange={(e) =>
+                selectedEdge &&
+                onUpdateEdge(selectedEdge.id, { sourceAnchor: e.currentTarget.value as AnchorSide })}
+              class="w-full px-2 py-1.5 text-xs text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-500"
+            >
+              {#each ANCHOR_OPTIONS as opt (opt.value)}
+                <option value={opt.value}>{opt.label}</option>
+              {/each}
+            </select>
+          </div>
+          <div class="space-y-1">
+            <label for="edge-tgt-anchor" class="block text-[11px] font-medium text-slate-700">
+              Anchor Tujuan
+            </label>
+            <select
+              id="edge-tgt-anchor"
+              value={selectedEdge.targetAnchor}
+              onchange={(e) =>
+                selectedEdge &&
+                onUpdateEdge(selectedEdge.id, { targetAnchor: e.currentTarget.value as AnchorSide })}
+              class="w-full px-2 py-1.5 text-xs text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-500"
+            >
+              {#each ANCHOR_OPTIONS as opt (opt.value)}
+                <option value={opt.value}>{opt.label}</option>
+              {/each}
+            </select>
+          </div>
+        </div>
+      {/if}
+
+      <!-- Multi-Select Edge Properties -->
+      {#if isMulti && selectedEdgeCount >= 1 && onBulkUpdateEdges}
+        <div class="space-y-3 pb-2 border-b border-slate-100">
+          <span class="block text-xs font-medium text-slate-700">
+            Gaya Massal Konektor ({selectedEdgeCount})
+          </span>
+          <div class="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg">
+            {#each LINE_STYLES as style (style)}
+              <button
+                type="button"
+                onclick={() => onBulkUpdateEdges({ lineStyle: style })}
+                class="py-1 text-[11px] font-medium text-slate-700 hover:bg-white rounded-md transition-colors cursor-pointer"
+              >
+                {style === 'solid' ? 'Solid' : 'Putus-putus'}
+              </button>
+            {/each}
+          </div>
+          <div class="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-lg">
+            {#each ROUTING_MODES as routing (routing)}
+              <button
+                type="button"
+                onclick={() => onBulkUpdateEdges({ routing })}
+                class="py-1 text-[11px] font-medium text-slate-700 hover:bg-white rounded-md transition-colors cursor-pointer"
+              >
+                {routing === 'curved' ? 'Lengkung' : routing === 'straight' ? 'Lurus' : 'Siku'}
+              </button>
+            {/each}
+          </div>
+          <div class="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-lg">
+            {#each ARROW_HEAD_MODES as arrowHead (arrowHead)}
+              <button
+                type="button"
+                onclick={() => onBulkUpdateEdges({ arrowHead })}
+                class="py-1 text-[11px] font-medium text-slate-700 hover:bg-white rounded-md transition-colors cursor-pointer"
+              >
+                {arrowHead === 'end' ? '1 Arah' : arrowHead === 'both' ? '2 Arah' : 'Polos'}
+              </button>
+            {/each}
+          </div>
+          <div class="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg">
+            <button
+              type="button"
+              onclick={() => onBulkUpdateEdges({ animated: true })}
+              class="py-1 text-[11px] font-medium text-slate-700 hover:bg-white rounded-md cursor-pointer"
+            >
+              Animasi ON
+            </button>
+            <button
+              type="button"
+              onclick={() => onBulkUpdateEdges({ animated: undefined })}
+              class="py-1 text-[11px] font-medium text-slate-700 hover:bg-white rounded-md cursor-pointer"
+            >
+              Animasi OFF
+            </button>
+          </div>
         </div>
       {/if}
 

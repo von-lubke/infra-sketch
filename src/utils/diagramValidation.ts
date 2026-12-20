@@ -26,7 +26,7 @@ import {
   findSmallestContainingGroup,
   inferContainment,
 } from './geometry';
-import { getGroupHeaderLayout } from './roughSvg';
+import { getGroupHeaderLayout, GROUP_HEADER_LAYOUT, normalizeStackCount, wrapSketchTextLines } from './roughSvg';
 
 export interface ValidationIssue {
   severity: 'error' | 'warning';
@@ -60,6 +60,7 @@ interface BoxItem {
   y: number;
   width: number;
   height: number;
+  stackExtra?: number;
   parentId?: string;
 }
 
@@ -354,7 +355,11 @@ export function validateDiagramJson(
       });
     }
     const box = checkBoxGeometry(entry, 'group', id, 160, 120, errors);
-    if (box && unique) groupBoxes.push(box);
+    if (box && unique) {
+      box.stackExtra =
+        typeof entry.stackCount === 'number' && normalizeStackCount(entry.stackCount) > 1 ? 10 : 0;
+      groupBoxes.push(box);
+    }
   });
 
   // Validate group parentId references and cycles
@@ -450,6 +455,8 @@ export function validateDiagramJson(
     checkLocked(entry, 'node', id, errors);
     const box = checkBoxGeometry(entry, 'node', id, 110, 60, errors);
     if (box && unique) {
+      box.stackExtra =
+        typeof entry.stackCount === 'number' && normalizeStackCount(entry.stackCount) > 1 ? 10 : 0;
       nodeBoxes.push(box);
       if (typeof entry.label === 'string' && entry.label.length * 6.5 > Math.max(20, box.width - 68) && entry.label.length > 22) {
         warnings.push({
@@ -495,7 +502,23 @@ export function validateDiagramJson(
     checkColorTheme(entry, 'text', id, errors);
     checkLocked(entry, 'text', id, errors);
     const box = checkBoxGeometry(entry, 'text', id, 100, 44, errors);
-    if (box && unique) textBoxes.push(box);
+    if (box && unique) {
+      textBoxes.push(box);
+      if (typeof entry.text === 'string' && entry.text.trim()) {
+        const padX = entry.variant === 'text' ? 4 : 12;
+        const padY = entry.variant === 'text' ? 4 : 10;
+        const wrapped = wrapSketchTextLines(entry.text, Math.max(24, box.width - padX * 2));
+        if (padY + wrapped.length * 18 > box.height + 6) {
+          warnings.push({
+            severity: 'warning',
+            code: 'TEXT_MAY_OVERFLOW',
+            message: `text "${id}" wraps to ${wrapped.length} lines and may clip inside height ${box.height}px; increase height or shorten text.`,
+            elementKind: 'text',
+            elementId: id,
+          });
+        }
+      }
+    }
     if (typeof entry.parentId === 'string' && entry.parentId.trim() && !groupIds.has(entry.parentId.trim())) {
       errors.push({
         severity: 'error',
@@ -508,6 +531,7 @@ export function validateDiagramJson(
   });
 
   const edgeIds = new Set<string>();
+  const seenEdgePairs = new Set<string>();
   parsed.edges.forEach((entry, idx) => {
     if (!isPlainObject(entry)) {
       errors.push({ severity: 'error', code: 'INVALID_ELEMENT', message: `edges[${idx}] must be an object.`, elementKind: 'edge' });
@@ -569,6 +593,19 @@ export function validateDiagramJson(
         elementKind: 'edge',
         elementId: id,
       });
+    } else if (srcId && tgtId && srcValid && tgtValid) {
+      const pairKey = `${srcKind}:${srcId}->${tgtKind}:${tgtId}`;
+      if (seenEdgePairs.has(pairKey)) {
+        warnings.push({
+          severity: 'warning',
+          code: 'DUPLICATE_EDGE',
+          message: `edge "${id}" duplicates an existing connection from "${srcId}" to "${tgtId}".`,
+          elementKind: 'edge',
+          elementId: id,
+        });
+      } else {
+        seenEdgePairs.add(pairKey);
+      }
     }
 
     if (entry.sourceAnchor !== undefined && !VALID_ANCHORS.has(entry.sourceAnchor as AnchorSide)) {
@@ -674,11 +711,14 @@ export function validateDiagramJson(
   const checkContainment = (item: BoxItem, kind: 'group' | 'node' | 'text', parsedGroups: DiagramDocument['groups']) => {
     if (item.parentId) {
       const parent = groupBoxMap.get(item.parentId);
-      if (parent && !isInsideParent(item, parent)) {
+      const effectiveItem = item.stackExtra
+        ? { ...item, width: item.width + item.stackExtra, height: item.height + item.stackExtra }
+        : item;
+      if (parent && !isInsideParent(effectiveItem, parent)) {
         warnings.push({
           severity: 'warning',
           code: 'OUTSIDE_PARENT_BOUNDS',
-          message: `${kind} "${item.id}" extends outside its parent group "${parent.id}" bounds.`,
+          message: `${kind} "${item.id}"${item.stackExtra ? ' (including stack card offset)' : ''} extends outside its parent group "${parent.id}" bounds.`,
           elementKind: kind,
           elementId: item.id,
         });
@@ -740,6 +780,25 @@ export function validateDiagramJson(
     groupBoxes.forEach((g) => {
       checkContainment(g, 'group', normalizedDoc.groups);
       checkHeaderPillOverlap(g, 'group');
+      const grpDoc = parsedGroupById.get(g.id);
+      if (grpDoc) {
+        const header = getGroupHeaderLayout(grpDoc.width, grpDoc.label, grpDoc.meta, grpDoc.stackCount);
+        const estTextWidth =
+          GROUP_HEADER_LAYOUT.paddingX * 2 +
+          GROUP_HEADER_LAYOUT.iconSize +
+          GROUP_HEADER_LAYOUT.iconGap +
+          grpDoc.label.length * 7.6 +
+          (grpDoc.meta.trim() ? 14 + grpDoc.meta.trim().length * 6.5 : 0);
+        if (estTextWidth > header.width + 18) {
+          warnings.push({
+            severity: 'warning',
+            code: 'GROUP_HEADER_MAY_CLIP',
+            message: `group "${grpDoc.id}" header "${grpDoc.label}" may clip inside width ${grpDoc.width}px; shorten label/meta or widen group.`,
+            elementKind: 'group',
+            elementId: grpDoc.id,
+          });
+        }
+      }
     });
     nodeBoxes.forEach((n) => {
       checkContainment(n, 'node', normalizedDoc.groups);

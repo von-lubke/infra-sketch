@@ -463,22 +463,25 @@ export function autoLayoutDiagram(
       if (direction === 'LR') {
         const colHeights = rankKeys.map((r) => {
           const list = layers.get(r)!;
-          return list.reduce((sum, it) => sum + it.height, 0) + Math.max(0, list.length - 1) * crossGap;
+          return (
+            list.reduce((sum, it) => sum + it.height + it.stackExtra, 0) +
+            Math.max(0, list.length - 1) * crossGap
+          );
         });
         const maxColHeight = Math.max(...colHeights, 0);
 
         let curX = 0;
         rankKeys.forEach((r, idx) => {
           const list = layers.get(r)!;
-          const colW = Math.max(...list.map((it) => it.width));
+          const colW = Math.max(...list.map((it) => it.width + it.stackExtra));
           const colH = colHeights[idx];
           let curY = roundGrid(Math.max(0, (maxColHeight - colH) / 2), grid);
 
           for (const it of list) {
-            const x = roundGrid(curX + (colW - it.width) / 2, grid);
+            const x = roundGrid(curX + (colW - (it.width + it.stackExtra)) / 2, grid);
             const y = curY;
             placed.push({ kind: it.kind, id: it.id, x, y, width: it.width, height: it.height });
-            curY = ceilGrid(y + it.height + crossGap, grid);
+            curY = ceilGrid(y + it.height + it.stackExtra + crossGap, grid);
           }
 
           curX = ceilGrid(curX + colW + primaryGap, grid);
@@ -486,22 +489,25 @@ export function autoLayoutDiagram(
       } else {
         const rowWidths = rankKeys.map((r) => {
           const list = layers.get(r)!;
-          return list.reduce((sum, it) => sum + it.width, 0) + Math.max(0, list.length - 1) * crossGap;
+          return (
+            list.reduce((sum, it) => sum + it.width + it.stackExtra, 0) +
+            Math.max(0, list.length - 1) * crossGap
+          );
         });
         const maxRowWidth = Math.max(...rowWidths, 0);
 
         let curY = 0;
         rankKeys.forEach((r, idx) => {
           const list = layers.get(r)!;
-          const rowH = Math.max(...list.map((it) => it.height));
+          const rowH = Math.max(...list.map((it) => it.height + it.stackExtra));
           const rowW = rowWidths[idx];
           let curX = roundGrid(Math.max(0, (maxRowWidth - rowW) / 2), grid);
 
           for (const it of list) {
             const x = curX;
-            const y = roundGrid(curY + (rowH - it.height) / 2, grid);
+            const y = roundGrid(curY + (rowH - (it.height + it.stackExtra)) / 2, grid);
             placed.push({ kind: it.kind, id: it.id, x, y, width: it.width, height: it.height });
-            curX = ceilGrid(x + it.width + crossGap, grid);
+            curX = ceilGrid(x + it.width + it.stackExtra + crossGap, grid);
           }
 
           curY = ceilGrid(curY + rowH + primaryGap, grid);
@@ -533,10 +539,21 @@ export function autoLayoutDiagram(
       };
     }
 
+    const stackExtraFor = (p: RelBox): number => {
+      if (p.kind === 'group') {
+        const g = groupMap.get(p.id);
+        return g && normalizeStackCount(g.stackCount) > 1 ? 10 : 0;
+      }
+      if (p.kind === 'node') {
+        const n = nodeMap.get(p.id);
+        return n && normalizeStackCount(n.stackCount) > 1 ? 10 : 0;
+      }
+      return 0;
+    };
     const minX = Math.min(...placed.map((p) => p.x));
     const minY = Math.min(...placed.map((p) => p.y));
-    const maxX = Math.max(...placed.map((p) => p.x + p.width));
-    const maxY = Math.max(...placed.map((p) => p.y + p.height));
+    const maxX = Math.max(...placed.map((p) => p.x + p.width + stackExtraFor(p)));
+    const maxY = Math.max(...placed.map((p) => p.y + p.height + stackExtraFor(p)));
 
     if (scopeKey === ROOT_KEY) {
       const originX = 60;

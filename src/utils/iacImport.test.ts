@@ -257,8 +257,171 @@ spec:
     expect(val.warnings).toEqual([]);
   });
 
+  it('avoids duplicate IDs for Compose services named client / colliding slugs and K8s same-name resources', () => {
+    const collidingCompose = `
+services:
+  client:
+    image: nginx:1.27-alpine
+    ports:
+      - "8080:80"
+  api_v1:
+    image: node:22-alpine
+  api-v1:
+    image: node:22-alpine
+    depends_on:
+      - api_v1
+`;
+    const composeRes = importIacYaml(collidingCompose, { format: 'compose' });
+    expect(composeRes.ok).toBe(true);
+    if (composeRes.ok) {
+      expect(new Set(composeRes.doc.nodes.map((n) => n.id)).size).toBe(composeRes.doc.nodes.length);
+      const val = validateDiagramJson(JSON.stringify(composeRes.doc));
+      expect(val.ok).toBe(true);
+      expect(val.errors).toEqual([]);
+    }
+
+    const collidingK8s = `
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: shared-app
+  namespace: prod
+data:
+  MODE: prod
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: shared-app
+  namespace: prod
+type: Opaque
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: prod
+spec:
+  template:
+    metadata:
+      labels:
+        app: worker
+    spec:
+      containers:
+        - name: app
+          image: acme/worker:1.0
+          envFrom:
+            - configMapRef:
+                name: shared-app
+            - secretRef:
+                name: shared-app
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: worker
+  namespace: prod
+spec:
+  template:
+    metadata:
+      labels:
+        app: worker-sts
+    spec:
+      containers:
+        - name: app
+          image: acme/worker-sts:1.0
+`;
+    const k8sRes = importIacYaml(collidingK8s, { format: 'k8s' });
+    expect(k8sRes.ok).toBe(true);
+    if (k8sRes.ok) {
+      expect(k8sRes.doc.nodes).toHaveLength(4);
+      expect(new Set(k8sRes.doc.nodes.map((n) => n.id)).size).toBe(4);
+      const val = validateDiagramJson(JSON.stringify(k8sRes.doc));
+      expect(val.ok).toBe(true);
+      expect(val.errors).toEqual([]);
+    }
+  });
+
   it('returns clear error for unrecognized or empty YAML', () => {
     expect(importIacYaml('').ok).toBe(false);
     expect(importIacYaml('foo: bar\nbaz: 123\n').ok).toBe(false);
+  });
+
+  it('extracts Compose replicas, multi-ports, env URL links, and classifies K8s DB/cache/CronJob workloads', () => {
+    const composeYaml = `
+services:
+  web:
+    image: node:22-alpine
+    deploy:
+      replicas: 3
+    ports:
+      - "80:80"
+      - "443:443"
+    networks:
+      - front
+      - back
+    environment:
+      DATABASE_URL: postgres://user:pass@db:5432/app
+      REDIS_URL: redis://cache:6379
+  db:
+    image: postgres:16
+    networks:
+      - back
+  cache:
+    image: redis:7-alpine
+    networks:
+      - back
+networks:
+  front: {}
+  back:
+    internal: true
+`;
+    const cRes = importIacYaml(composeYaml, { format: 'compose' });
+    expect(cRes.ok).toBe(true);
+    if (cRes.ok) {
+      const web = cRes.doc.nodes.find((n) => n.label === 'web');
+      expect(web?.stackCount).toBe(3);
+      expect(web?.sublabel).toContain(':80,:443');
+      expect(web?.sublabel).toContain('+1 net');
+      const db = cRes.doc.nodes.find((n) => n.label === 'db');
+      const cache = cRes.doc.nodes.find((n) => n.label === 'cache');
+      expect(cRes.doc.edges.some((e) => e.sourceId === web?.id && e.targetId === db?.id)).toBe(true);
+      expect(cRes.doc.edges.some((e) => e.sourceId === web?.id && e.targetId === cache?.id)).toBe(true);
+    }
+
+    const k8sYaml = `
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: main-pg
+  namespace: data
+spec:
+  template:
+    spec:
+      containers:
+        - name: pg
+          image: postgres:16-alpine
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: nightly-sync
+  namespace: data
+spec:
+  schedule: "0 2 * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          containers:
+            - name: sync
+              image: acme/sync:1.0
+`;
+    const kRes = importIacYaml(k8sYaml, { format: 'k8s' });
+    expect(kRes.ok).toBe(true);
+    if (kRes.ok) {
+      expect(kRes.doc.nodes.find((n) => n.label === 'main-pg')?.type).toBe('database');
+      expect(kRes.doc.nodes.find((n) => n.label === 'nightly-sync')?.sublabel).toContain('0 2 * * *');
+    }
   });
 });
