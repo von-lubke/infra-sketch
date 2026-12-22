@@ -12,7 +12,7 @@ Rancang topologi multi-cloud (AWS, GCP, Azure, Kubernetes, dan komponen generik)
 ![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?style=flat&logo=tailwindcss&logoColor=white)
 ![Rough.js](https://img.shields.io/badge/Rough.js-4.6-EC4899?style=flat)
 
-![Multi-Cloud](https://img.shields.io/badge/Katalog-AWS%20%7C%20GCP%20%7C%20Azure%20%7C%20K8s%20%7C%20Generik-4F46E5?style=flat)
+![Multi-Cloud](https://img.shields.io/badge/Katalog-AWS%20%7C%20GCP%20%7C%20Azure%20%7C%20K8s%20%7C%20Cloudflare%20%7C%20Generik-4F46E5?style=flat)
 ![Export](https://img.shields.io/badge/Export-PNG%20%7C%20SVG%20%7C%20JSON-059669?style=flat)
 ![Runtime](https://img.shields.io/badge/Package_Manager-Bun%20%7C%20npm-0F172A?style=flat&logo=bun&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Ready-2496ED?style=flat&logo=docker&logoColor=white)
@@ -41,16 +41,17 @@ Rancang topologi multi-cloud (AWS, GCP, Azure, Kubernetes, dan komponen generik)
 ## Fitur Utama
 
 - **Tampilan Sketsa Ala Excalidraw (100% Offline-Ready)**: Dirender menggunakan [Rough.js](https://roughjs.com/) dengan font terbundel lokal (*Architects Daughter*, *JetBrains Mono*, *Plus Jakarta Sans*) sehingga tampil konsisten termasuk saat self-hosted offline di Docker.
-- **Katalog Komponen Multi-Cloud (52 Komponen + 8 Container + 2 Anotasi)**:
+- **Katalog Komponen Multi-Cloud & Modern (68 Komponen + 8 Container + 2 Anotasi)**:
   - **Container Grup Bersarang, Auto-Stack & Collapse (`stackCount`, `layout`, `collapsed`)**: `VPC Network`, `Public Subnet`, `Private Subnet`, `Availability Zone`, `K8s Cluster`, `K8s Namespace`, `Worker Node`, dan `K8s Pod Box` — mendukung penumpukan multi-lapis dengan header di dalam kotak, efek kartu bertumpuk (`×N`), mode susun otomatis (`Vertikal`/`Horizontal`/`Grid`), tombol lipat container, serta panel **Layers** untuk menavigasi & memindahkan induk (*reparent*) komponen.
   - **Animasi Aliran Traffic (`animated`)**: aktifkan di Inspector konektor untuk titik-titik bergerak dari sumber ke tujuan (juga tersimpan di SVG ekspor; menghormati `prefers-reduced-motion` di editor).
   - **Stensil Tersimpan**: tab **Stensil** di sidebar — simpan seleksi (beserta isi container & koneksi internalnya, misal *Pod + Sidecar*) ke browser, lalu klik atau seret untuk memakainya ulang.
-  - **Mode Gelap**: tombol bulan/matahari di header (mengikuti preferensi sistem; ekspor PNG/SVG tetap terang).
-  - **Generik (10)**: Client / Web, Load Balancer, App Server, Database SQL, Redis Cache, Message Queue, Object Storage, CDN Edge, WAF / Firewall, DNS Resolver.
+  - **Mode Gelap (Editor & Export)**: tombol bulan/matahari di header (mengikuti preferensi sistem), serta opsi **Tema Terang / Gelap** saat mengekspor PNG & SVG (juga via CLI `--theme dark`).
+  - **Generik & Modern Stack (21)**: Client / Web, Load Balancer, App Server, Database SQL, Redis Cache, Message Queue, Object Storage, CDN Edge, WAF / Firewall, DNS Resolver, Reverse Proxy, NoSQL / Document, LLM / AI Gateway, Vector DB, ML / GPU Worker, Prometheus, Grafana, OpenTelemetry, CI/CD Pipeline, Container Reg, dan Secrets Vault.
   - **AWS (15)**: EC2, Lambda, ECS, EKS, API Gateway, CloudFront, Route 53, S3, RDS, DynamoDB, ElastiCache, SQS, SNS, Kinesis Stream, Cognito.
   - **GCP (10)**: Cloud Run, Cloud Functions, GKE, Cloud Load Balancing, Cloud Armor, Cloud SQL, Memorystore, Cloud Storage, BigQuery, Pub/Sub.
   - **Azure (8)**: Azure VM, Azure Functions, Azure AKS, Front Door, Blob Storage, Cosmos DB, Azure SQL DB, Service Bus.
   - **Kubernetes (9)**: K8s Ingress, K8s Service, K8s Deployment, K8s Pod, Container, ConfigMap, K8s Secret, HPA Autoscale, Persistent Vol.
+  - **Cloudflare (5)**: CF Workers, Cloudflare R2, Cloudflare D1, Workers KV, CF Tunnel / WAF.
   - **Anotasi**: Sticky Note & Teks Bebas multi-baris (`T`).
 - **Template Arsitektur Siap Pakai (5 Template)**:
   - `3-Tier Web App` (bawaan), `Microservices K8s`, `Serverless Cloud Pipeline`, `Event-Driven Streaming`, dan `Multi-Region Active-Active`.
@@ -60,11 +61,11 @@ Rancang topologi multi-cloud (AWS, GCP, Azure, Kubernetes, dan komponen generik)
   - **`Ctrl+Drag` / `Alt+Drag` Duplikat**: Seret sambil menahan `Ctrl` (atau `Alt`) untuk menduplikat komponen/container beserta seluruh propertinya langsung ke posisi baru.
   - **Salin/Tempel Lintas Tab & Gaya**: `Ctrl+C/X/V`, `Ctrl+Alt+C/V` (Salin & Tempel Gaya), resize komponen dari 4 sudut, urutan lapisan (`]`/`[`), kunci posisi (`Ctrl+L`), nudge (`Arrow`/`Shift+Arrow`), serta menu klik kanan (`F2` / double-click untuk edit teks).
 - **Konektor Cerdas**: Hubungkan node maupun container melalui 4 titik *anchor*, drag ujung panah untuk sambung ulang (*reconnect*), pilihan jalur *lengkung*, *lurus*, dan *siku (orthogonal)*, serta panah *1 arah*, *2 arah*, atau *tanpa panah*.
-- **Export PNG, SVG, Clipboard & Editable Metadata**:
-  - **Export PNG** (*auto-crop*, skala `1x/2x/3x`, latar putih/transparan, salin PNG langsung ke clipboard) & **Export SVG** (vektor dengan font tertanam).
+- **Export PNG, SVG (Terang/Gelap), Clipboard & Editable Metadata**:
+  - **Export PNG** (*auto-crop*, skala `1x/2x/3x`, tema terang/gelap, latar solid/transparan, salin PNG bermetadata langsung ke clipboard) & **Export SVG** (vektor terang/gelap dengan font tertanam + tombol **Salin SVG** ke clipboard).
   - **Sematkan Data Diagram di PNG & SVG**: File `.png` (chunk `iTXt`) dan `.svg` (`<metadata>`) menyimpan JSON diagram di dalamnya sehingga bisa di-*drag & drop* kembali ke kanvas untuk diedit ulang.
   - Opsi **Ekspor hanya elemen terpilih**.
-  - **Import Docker Compose & Kubernetes YAML**: Impor file atau *paste* langsung `docker-compose.yml` maupun manifest Kubernetes multi-dokumen untuk langsung menjadi diagram arsitektur rapi.
+  - **Import Docker Compose, Kubernetes YAML & Terraform HCL (`.tf`)**: Impor file atau *paste* langsung `docker-compose.yml`, manifest Kubernetes multi-dokumen, maupun konfigurasi Terraform HCL (AWS, GCP, Azure, Cloudflare) untuk langsung menjadi diagram arsitektur rapi.
   - **Export & Import JSON** (`*.infrasketch.json` v2, kompatibel mundur dengan file v1).
 - **Library Multi-Dokumen Lokal**: Kelola banyak diagram secara lokal melalui panel **Diagram Saya** (IndexedDB + migrasi otomatis dari penyimpanan v1) dengan dukungan Undo/Redo hingga 40 langkah.
 
@@ -153,14 +154,14 @@ Atau salin folder `skills/infra-sketch/` ke direktori `.agents/skills/` proyek A
 Skrip mandiri `skills/infra-sketch/scripts/infrasketch.mjs` (tanpa dependensi eksternal, cukup Node.js v18+) menyediakan perintah berikut:
 
 ```bash
-# Lihat katalog 52 komponen, 8 container, ikon, & tema warna
+# Lihat katalog 68 komponen, 8 container, 34 ikon, & 7 tema warna
 node skills/infra-sketch/scripts/infrasketch.mjs catalog --json
 
 # Ekspor salah satu template bawaan sebagai starter JSON
 node skills/infra-sketch/scripts/infrasketch.mjs templates --id three-tier -o arch.infrasketch.json
 
-# Konversi docker-compose.yml atau Kubernetes YAML langsung menjadi SVG
-node skills/infra-sketch/scripts/infrasketch.mjs import docker-compose.yml | node skills/infra-sketch/scripts/infrasketch.mjs render - -o compose.svg --strict
+# Konversi docker-compose.yml, Kubernetes YAML, atau Terraform (.tf) langsung menjadi SVG (terang/gelap)
+node skills/infra-sketch/scripts/infrasketch.mjs import main.tf | node skills/infra-sketch/scripts/infrasketch.mjs render - -o infra.svg --theme dark --strict
 
 # Jalankan auto-layout pada JSON semantik / yang berantakan
 node skills/infra-sketch/scripts/infrasketch.mjs layout arch.infrasketch.json -o arch.infrasketch.json --direction LR
@@ -212,7 +213,9 @@ infra-sketch/
 │   └── release.yml                # Release CI: validasi SemVer, arsip dist, checksum, & GitHub Release
 ├── skills/infra-sketch/
 │   ├── SKILL.md                   # Instruksi Agent Skill (skema v2, aturan layout, alur kerja)
-│   ├── references/catalog.md      # Referensi lengkap 52 komponen, 8 container, 26 ikon, & 7 tema
+│   ├── references/
+│   │   ├── catalog.md             # Referensi lengkap 52 komponen, 8 container, 26 ikon, & 7 tema
+│   │   └── patterns.md            # Resep JSON semantik untuk pola K8s, HA VPC, & executive view
 │   └── scripts/infrasketch.mjs    # CLI mandiri tanpa dependensi untuk validasi & render SVG
 ├── Dockerfile                     # Multi-stage Docker (Bun builder + Nginx non-root port 5758)
 ├── index.html                     # Entry HTML
@@ -261,9 +264,10 @@ infra-sketch/
     ├── utils/
     │   ├── alignment.ts           # Smart alignment guides (edge/center snap)
     │   ├── autoLayout.ts          # Hierarchical DAG auto-layout container-aware (LR/TB)
-    │   ├── domActions.ts          # Svelte actions (focusOnMount, nonPassiveWheel, pinch gesture)
+    │   ├── domActions.ts          # Svelte 5 attachments (focusOnMount, nonPassiveWheel, pinch gesture)
     │   ├── groupLayout.ts         # Auto-stack (vstack/hstack/grid) & collapse visibility
-    │   ├── iacImport.ts           # Parser Docker Compose & Kubernetes YAML multi-dokumen
+    │   ├── iacImport.ts           # Dispatcher & parser Docker Compose / Kubernetes YAML
+    │   ├── terraformImport.ts     # Parser Terraform HCL (.tf) untuk AWS, GCP, Azure, & Cloudflare
     │   ├── pngMetadata.ts         # Encoder/decoder chunk PNG iTXt untuk metadata editable
     │   ├── roughSvg.ts            # Generator path sketsa RoughJS & wrap teks bersama
     │   ├── geometry.ts            # Anchor port, Bezier, orthogonal routing, bounds, & containment

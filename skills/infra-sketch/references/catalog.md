@@ -11,7 +11,7 @@ node <skill-dir>/scripts/infrasketch.mjs catalog --json
 
 ## Color Themes (`colorTheme`)
 
-SVG and PNG exports always render with the **light** palette below; Dark Mode is an editor-only viewing toggle.
+SVG and PNG exports support both **light** (default) and **dark** palettes (`--theme light|dark` in CLI, or the **Tema** toggle in Export Modal). Light palette values:
 
 | Theme ID | Usage / Tone | Stroke | Fill |
 | :--- | :--- | :--- | :--- |
@@ -52,19 +52,19 @@ Default size: `180 x 72` (minimum: `100 x 44`). Default theme: `amber`. Supports
 
 ---
 
-## Icon Keys (`iconKey`) — 26 Keys
+## Icon Keys (`iconKey`) — 34 Keys
 
-`client`, `server`, `database`, `nosql`, `loadbalancer`, `cache`, `queue`, `stream`, `notify`, `storage`, `cdn`, `firewall`, `auth`, `dns`, `compute`, `lambda`, `apigw`, `container`, `k8s`, `analytics`, `config`, `volume`, `namespace`, `podbox`, `deployment`, `autoscale`
+`client`, `server`, `database`, `nosql`, `loadbalancer`, `cache`, `queue`, `stream`, `notify`, `storage`, `cdn`, `firewall`, `auth`, `dns`, `compute`, `lambda`, `apigw`, `container`, `k8s`, `analytics`, `config`, `volume`, `namespace`, `podbox`, `deployment`, `autoscale`, `ai`, `vector`, `observability`, `dashboard`, `pipeline`, `registry`, `vault`, `edge`
 
 ---
 
-## Components (`nodes[]`) — 52 Catalog Entries
+## Components (`nodes[]`) — 68 Catalog Entries
 
 Default node size: `184 x 76` (minimum: `110 x 60`). Grid snap: `20px`.
 Optional properties: `stackCount` (`1..99` integer), `parentId`, `locked` (`boolean`).
 *Note*: `k8s-deployment` and `k8s-pod` carry `defaultStackCount: 3` in the web app catalog; CLI `layout` only applies `stackCount` when you specify it explicitly in JSON.
 
-### Generic (`provider: "generic"`) — 10
+### Generic (`provider: "generic"`) — 21
 
 | `type` | Default `label` | Default `sublabel` | `iconKey` | `colorTheme` |
 | :--- | :--- | :--- | :--- | :--- |
@@ -78,6 +78,17 @@ Optional properties: `stackCount` (`1..99` integer), `parentId`, `locked` (`bool
 | `cdn` | `CDN Edge` | `Static Assets` | `cdn` | `violet` |
 | `firewall` | `WAF / Firewall` | `DDoS & Rules` | `firewall` | `rose` |
 | `dns` | `DNS Resolver` | `A / CNAME` | `dns` | `slate` |
+| `reverse-proxy` | `Reverse Proxy` | `Nginx / Envoy` | `apigw` | `emerald` |
+| `nosql-db` | `NoSQL / Document` | `MongoDB / ES` | `nosql` | `emerald` |
+| `llm-gateway` | `LLM / AI Gateway` | `OpenAI / Gemini` | `ai` | `violet` |
+| `vector-db` | `Vector DB` | `pgvector / Qdrant` | `vector` | `emerald` |
+| `gpu-worker` | `ML / GPU Worker` | `vLLM / PyTorch` | `compute` | `indigo` |
+| `prometheus` | `Prometheus` | `Metrics & Alert` | `observability` | `amber` |
+| `grafana` | `Grafana` | `Dashboards & Logs` | `dashboard` | `amber` |
+| `otel-collector` | `OpenTelemetry` | `Traces / Metrics` | `observability` | `sky` |
+| `cicd-pipeline` | `CI/CD Pipeline` | `GitHub Actions` | `pipeline` | `indigo` |
+| `container-registry` | `Container Reg` | `GHCR / Docker` | `registry` | `sky` |
+| `secrets-vault` | `Secrets Vault` | `HashiCorp Vault` | `vault` | `rose` |
 
 ### AWS (`provider: "aws"`) — 15
 
@@ -140,6 +151,16 @@ Optional properties: `stackCount` (`1..99` integer), `parentId`, `locked` (`bool
 | `k8s-secret` | `K8s Secret` | `TLS & Credentials` | `auth` | `rose` | — |
 | `k8s-hpa` | `HPA Autoscale` | `CPU 70% · 2-10` | `autoscale` | `violet` | — |
 | `k8s-pvc` | `Persistent Vol` | `SSD 100GB` | `volume` | `emerald` | — |
+
+### Cloudflare (`provider: "cloudflare"`) — 5
+
+| `type` | Default `label` | Default `sublabel` | `iconKey` | `colorTheme` |
+| :--- | :--- | :--- | :--- | :--- |
+| `cf-workers` | `CF Workers` | `Edge Serverless` | `edge` | `amber` |
+| `cf-r2` | `Cloudflare R2` | `Zero-Egress Obj` | `storage` | `amber` |
+| `cf-d1` | `Cloudflare D1` | `Edge SQLite` | `database` | `amber` |
+| `cf-kv` | `Workers KV` | `Global Edge KV` | `cache` | `amber` |
+| `cf-tunnel` | `CF Tunnel / WAF` | `Zero Trust Edge` | `firewall` | `rose` |
 
 ---
 

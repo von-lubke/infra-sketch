@@ -12,12 +12,14 @@ var __getProtoOf = Object.getPrototypeOf;
 var __hasOwnProp = Object.prototype.hasOwnProperty;
 var __commonJSMin = (cb, mod) => () => (mod || (cb((mod = { exports: {} }).exports, mod, mod.exports), cb = null), mod.exports);
 var __copyProps = (to, from, except, desc) => {
-	if (from && typeof from === "object" || typeof from === "function") for (var keys = __getOwnPropNames(from), i = 0, n = keys.length, key; i < n; i++) {
-		key = keys[i];
-		if (!__hasOwnProp.call(to, key) && key !== except) __defProp(to, key, {
-			get: ((k) => from[k]).bind(null, key),
-			enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable
-		});
+	if (from && typeof from === "object" || typeof from === "function") {
+		for (let key of __getOwnPropNames(from)) if (!__hasOwnProp.call(to, key) && key !== except) {
+			desc = __getOwnPropDesc(from, key);
+			__defProp(to, key, {
+				get: desc && desc.get && !desc.configurable ? desc.get : () => from[key],
+				enumerable: !desc || desc.enumerable
+			});
+		}
 	}
 	return to;
 };
@@ -99,7 +101,83 @@ const COLOR_THEMES = {
 		groupStroke: "#e11d48"
 	}
 };
+const DARK_COLOR_THEMES = {
+	slate: {
+		id: "slate",
+		label: "Abu Netral",
+		fill: "#283244",
+		stroke: "#cbd5e1",
+		iconBg: "#475569",
+		iconColor: "#ffffff",
+		groupFill: "rgba(148, 163, 184, 0.18)",
+		groupStroke: "#cbd5e1"
+	},
+	indigo: {
+		id: "indigo",
+		label: "Indigo",
+		fill: "#232b4f",
+		stroke: "#818cf8",
+		iconBg: "#4f46e5",
+		iconColor: "#ffffff",
+		groupFill: "rgba(99, 102, 241, 0.22)",
+		groupStroke: "#818cf8"
+	},
+	sky: {
+		id: "sky",
+		label: "Biru Cloud",
+		fill: "#1b314a",
+		stroke: "#38bdf8",
+		iconBg: "#0284c7",
+		iconColor: "#ffffff",
+		groupFill: "rgba(14, 165, 233, 0.23)",
+		groupStroke: "#38bdf8"
+	},
+	emerald: {
+		id: "emerald",
+		label: "Hijau Data",
+		fill: "#183630",
+		stroke: "#34d399",
+		iconBg: "#059669",
+		iconColor: "#ffffff",
+		groupFill: "rgba(16, 185, 129, 0.20)",
+		groupStroke: "#34d399"
+	},
+	amber: {
+		id: "amber",
+		label: "Kuning Amber",
+		fill: "#382c18",
+		stroke: "#fbbf24",
+		iconBg: "#d97706",
+		iconColor: "#ffffff",
+		groupFill: "rgba(245, 158, 11, 0.20)",
+		groupStroke: "#fbbf24"
+	},
+	violet: {
+		id: "violet",
+		label: "Ungu Network",
+		fill: "#2b244d",
+		stroke: "#a78bfa",
+		iconBg: "#7c3aed",
+		iconColor: "#ffffff",
+		groupFill: "rgba(139, 92, 246, 0.21)",
+		groupStroke: "#a78bfa"
+	},
+	rose: {
+		id: "rose",
+		label: "Merah Security",
+		fill: "#3b202e",
+		stroke: "#fb7185",
+		iconBg: "#e11d48",
+		iconColor: "#ffffff",
+		groupFill: "rgba(244, 63, 94, 0.21)",
+		groupStroke: "#fb7185"
+	}
+};
 const COLOR_THEME_LIST = Object.values(COLOR_THEMES);
+function getColorTheme(id, mode = "light") {
+	const palette = mode === "dark" ? DARK_COLOR_THEMES : COLOR_THEMES;
+	return palette[id] ?? palette.slate;
+}
 /**
 * Clean 24x24 vector SVG path strings used identically across
 * React SVG canvas, standalone SVG export, and HTML5 Canvas 2D PNG export via Path2D.
@@ -254,7 +332,49 @@ const ICON_PATHS = {
 		"M4 20l6-6",
 		"M9 4H4v5",
 		"M15 20h5v-5"
-	]
+	],
+	ai: [
+		"M12 3l1.8 4.8L19 9.5l-5.2 1.7L12 16l-1.8-4.8L5 9.5l5.2-1.7L12 3Z",
+		"M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z",
+		"M5 16l.7 1.3L7 18l-1.3.7L5 20l-.7-1.3L3 18l1.3-.7L5 16Z"
+	],
+	vector: [
+		"M5 5h4v4H5z",
+		"M15 4h4v4h-4z",
+		"M14 15h5v5h-5z",
+		"M4 15h4v4H4z",
+		"M9 7l6-1",
+		"M7 9l-1 6",
+		"M17 8l-1 7",
+		"M8 17h6"
+	],
+	observability: ["M3 12h4l3-7 4 14 3-7h4"],
+	dashboard: [
+		"M4 5a1 1 0 0 1 1-1h6v7H4V5Z",
+		"M14 4h5a1 1 0 0 1 1 1v4h-6V4Z",
+		"M14 12h6v7a1 1 0 0 1-1 1h-5v-8Z",
+		"M4 14h7v6H5a1 1 0 0 1-1-1v-5Z"
+	],
+	pipeline: [
+		"M6 6a2 2 0 1 0 0 .01",
+		"M18 6a2 2 0 1 0 0 .01",
+		"M18 18a2 2 0 1 0 0 .01",
+		"M8 6h8",
+		"M18 8v8",
+		"M6 8v6a4 4 0 0 0 4 4h6"
+	],
+	registry: [
+		"M12 3l8 4-8 4-8-4 8-4Z",
+		"M4 11l8 4 8-4",
+		"M4 15l8 4 8-4",
+		"M12 11v8"
+	],
+	vault: [
+		"M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5Z",
+		"M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z",
+		"M12 12h4"
+	],
+	edge: ["M6.5 18H18a4 4 0 0 0 .7-7.9A5.5 5.5 0 0 0 8 8.3 4.5 4.5 0 0 0 6.5 18Z", "M13 11l-2.5 4h2.5l-1 3 3-4.5h-2.5l.5-2.5Z"]
 };
 const ICON_LABELS = {
 	client: "Client",
@@ -282,7 +402,15 @@ const ICON_LABELS = {
 	namespace: "Namespace",
 	podbox: "Pod Box",
 	deployment: "Deployment",
-	autoscale: "Autoscale"
+	autoscale: "Autoscale",
+	ai: "AI / LLM",
+	vector: "Vector DB",
+	observability: "Observability",
+	dashboard: "Dashboard",
+	pipeline: "CI/CD",
+	registry: "Registry",
+	vault: "Secrets Vault",
+	edge: "Edge / Tunnel"
 };
 const GROUP_STYLE_MAP = {
 	vpc: {
@@ -507,6 +635,105 @@ const CATALOG_COMPONENTS = [
 		category: "network",
 		colorTheme: "slate",
 		iconKey: "dns"
+	},
+	{
+		id: "reverse-proxy",
+		label: "Reverse Proxy",
+		defaultSublabel: "Nginx / Envoy",
+		provider: "generic",
+		category: "network",
+		colorTheme: "emerald",
+		iconKey: "apigw"
+	},
+	{
+		id: "nosql-db",
+		label: "NoSQL / Document",
+		defaultSublabel: "MongoDB / ES",
+		provider: "generic",
+		category: "data",
+		colorTheme: "emerald",
+		iconKey: "nosql"
+	},
+	{
+		id: "llm-gateway",
+		label: "LLM / AI Gateway",
+		defaultSublabel: "OpenAI / Gemini",
+		provider: "generic",
+		category: "ai",
+		colorTheme: "violet",
+		iconKey: "ai"
+	},
+	{
+		id: "vector-db",
+		label: "Vector DB",
+		defaultSublabel: "pgvector / Qdrant",
+		provider: "generic",
+		category: "ai",
+		colorTheme: "emerald",
+		iconKey: "vector"
+	},
+	{
+		id: "gpu-worker",
+		label: "ML / GPU Worker",
+		defaultSublabel: "vLLM / PyTorch",
+		provider: "generic",
+		category: "ai",
+		colorTheme: "indigo",
+		iconKey: "compute"
+	},
+	{
+		id: "prometheus",
+		label: "Prometheus",
+		defaultSublabel: "Metrics & Alert",
+		provider: "generic",
+		category: "observability",
+		colorTheme: "amber",
+		iconKey: "observability"
+	},
+	{
+		id: "grafana",
+		label: "Grafana",
+		defaultSublabel: "Dashboards & Logs",
+		provider: "generic",
+		category: "observability",
+		colorTheme: "amber",
+		iconKey: "dashboard"
+	},
+	{
+		id: "otel-collector",
+		label: "OpenTelemetry",
+		defaultSublabel: "Traces / Metrics",
+		provider: "generic",
+		category: "observability",
+		colorTheme: "sky",
+		iconKey: "observability"
+	},
+	{
+		id: "cicd-pipeline",
+		label: "CI/CD Pipeline",
+		defaultSublabel: "GitHub Actions",
+		provider: "generic",
+		category: "devops",
+		colorTheme: "indigo",
+		iconKey: "pipeline"
+	},
+	{
+		id: "container-registry",
+		label: "Container Reg",
+		defaultSublabel: "GHCR / Docker",
+		provider: "generic",
+		category: "devops",
+		colorTheme: "sky",
+		iconKey: "registry"
+	},
+	{
+		id: "secrets-vault",
+		label: "Secrets Vault",
+		defaultSublabel: "HashiCorp Vault",
+		provider: "generic",
+		category: "security",
+		colorTheme: "rose",
+		iconKey: "vault"
 	},
 	{
 		id: "aws-ec2",
@@ -887,6 +1114,51 @@ const CATALOG_COMPONENTS = [
 		category: "storage",
 		colorTheme: "emerald",
 		iconKey: "volume"
+	},
+	{
+		id: "cf-workers",
+		label: "CF Workers",
+		defaultSublabel: "Edge Serverless",
+		provider: "cloudflare",
+		category: "compute",
+		colorTheme: "amber",
+		iconKey: "edge"
+	},
+	{
+		id: "cf-r2",
+		label: "Cloudflare R2",
+		defaultSublabel: "Zero-Egress Obj",
+		provider: "cloudflare",
+		category: "storage",
+		colorTheme: "amber",
+		iconKey: "storage"
+	},
+	{
+		id: "cf-d1",
+		label: "Cloudflare D1",
+		defaultSublabel: "Edge SQLite",
+		provider: "cloudflare",
+		category: "data",
+		colorTheme: "amber",
+		iconKey: "database"
+	},
+	{
+		id: "cf-kv",
+		label: "Workers KV",
+		defaultSublabel: "Global Edge KV",
+		provider: "cloudflare",
+		category: "data",
+		colorTheme: "amber",
+		iconKey: "cache"
+	},
+	{
+		id: "cf-tunnel",
+		label: "CF Tunnel / WAF",
+		defaultSublabel: "Zero Trust Edge",
+		provider: "cloudflare",
+		category: "security",
+		colorTheme: "rose",
+		iconKey: "firewall"
 	}
 ];
 // src/data/templates.ts
@@ -4545,7 +4817,8 @@ const VALID_PROVIDERS = /* @__PURE__ */ new Set([
 	"aws",
 	"gcp",
 	"azure",
-	"k8s"
+	"k8s",
+	"cloudflare"
 ]);
 const VALID_ANCHORS = /* @__PURE__ */ new Set([
 	"top",
@@ -4811,6 +5084,10 @@ function buildDiagramSvgString(doc, options, selection, embeddedFontCss = "") {
 	const filteredDoc = getExportElements(doc, selection, options.selectionOnly);
 	const bounds = computeDiagramBounds(filteredDoc);
 	if (!bounds) return null;
+	const exportTheme = options.theme === "dark" ? "dark" : "light";
+	const isDark = exportTheme === "dark";
+	const surfaceBg = isDark ? "#1e2636" : "#ffffff";
+	const mutedText = isDark ? "#e2e8f0" : "#64748b";
 	const padding = options.padding;
 	const width = Math.ceil(bounds.width + padding * 2);
 	const height = Math.ceil(bounds.height + padding * 2);
@@ -4891,12 +5168,13 @@ function buildDiagramSvgString(doc, options, selection, embeddedFontCss = "") {
 		parts.push(`<metadata id="infrasketch-document" data-format="infrasketch-v2" data-encoding="base64">${encoded}</metadata>`);
 	}
 	if (embeddedFontCss) parts.push(`<defs><style><![CDATA[${embeddedFontCss}]]></style></defs>`);
-	if (options.background === "white") parts.push(`<rect x="0" y="0" width="${width}" height="${height}" fill="#ffffff"/>`);
+	if (options.background === "white") parts.push(`<rect x="0" y="0" width="${width}" height="${height}" fill="${isDark ? "#131924" : "#ffffff"}"/>`);
 	parts.push(`<g transform="translate(${offsetX}, ${offsetY})">`);
 	const visible = getVisibleDiagramState(filteredDoc, doc);
 	for (const group of visible.visibleGroups) {
 		const box = visible.effectiveGroupBoxes.get(group.id) ?? group;
-		const theme = COLOR_THEMES[group.colorTheme] ?? COLOR_THEMES.indigo;
+		const lightTheme = COLOR_THEMES[group.colorTheme] ?? COLOR_THEMES.indigo;
+		const theme = getColorTheme(group.colorTheme, exportTheme);
 		const styleMeta = GROUP_STYLE_MAP[group.kind] ?? GROUP_STYLE_MAP.vpc;
 		const paths = generateGroupSketchPaths(box.width, box.height, theme.groupFill, theme.groupStroke, group.seed, styleMeta.dashed, group.stackCount, styleMeta.strokeDash);
 		const header = getGroupHeaderLayout(box.width, group.label, group.meta, group.stackCount);
@@ -4908,22 +5186,22 @@ function buildDiagramSvgString(doc, options, selection, embeddedFontCss = "") {
 			const dashAttr = p.strokeLineDash ? ` stroke-dasharray="${p.strokeLineDash.join(" ")}"` : "";
 			parts.push(`<path d="${p.d}" fill="${p.fill}" stroke="${p.stroke}" stroke-width="${p.strokeWidth}" stroke-linecap="round" stroke-linejoin="round"${dashAttr}/>`);
 		}
-		parts.push(`<rect x="${header.x}" y="${header.y}" width="${header.width}" height="${header.height}" rx="7" fill="#ffffff" fill-opacity="0.92" stroke="${theme.groupStroke}" stroke-opacity="0.35" stroke-width="1"/>`);
+		parts.push(`<rect x="${header.x}" y="${header.y}" width="${header.width}" height="${header.height}" rx="7" fill="${surfaceBg}" fill-opacity="${isDark ? "0.94" : "0.92"}" stroke="${theme.groupStroke}" stroke-opacity="${isDark ? "0.78" : "0.35"}" stroke-width="1"/>`);
 		parts.push(`<g transform="translate(${header.x + GROUP_HEADER_LAYOUT.paddingX}, ${header.y + (header.height - header.iconSize) / 2}) scale(${header.iconSize / 24})" fill="none" stroke="${theme.stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">`);
 		for (const d of headerIconPaths) parts.push(`<path d="${d}"/>`);
 		parts.push("</g>");
-		const metaPart = group.meta ? `<tspan dx="6" fill="#64748b" font-size="10.5" font-weight="400" font-family="'JetBrains Mono', monospace">· ${escapeXml(group.meta)}</tspan>` : "";
+		const metaPart = group.meta ? `<tspan dx="6" fill="${mutedText}" font-size="10.5" font-weight="400" font-family="'JetBrains Mono', monospace">· ${escapeXml(group.meta)}</tspan>` : "";
 		parts.push(`<clipPath id="${headerClipId}"><rect x="${header.textX}" y="${header.y}" width="${header.clipWidth}" height="${header.height}"/></clipPath>`);
 		parts.push(`<g clip-path="url(#${headerClipId})">`);
 		parts.push(`<text x="${header.textX}" y="${header.y + header.height / 2 + .5}" dominant-baseline="middle" fill="${theme.stroke}" font-size="13" font-weight="600" font-family="'Architects Daughter', cursive, sans-serif">${escapeXml(group.label)}${metaPart}</text>`);
 		parts.push("</g>");
 		if (group.collapsed) {
 			const summaryLabel = visible.groupSummaries.get(group.id)?.label ?? "Container kosong";
-			parts.push(`<text x="14" y="${Math.min(box.height - 14, 48)}" dominant-baseline="middle" fill="#64748b" font-size="10.5" font-family="'JetBrains Mono', monospace">${escapeXml(summaryLabel)}</text>`);
+			parts.push(`<text x="14" y="${Math.min(box.height - 14, 48)}" dominant-baseline="middle" fill="${mutedText}" font-size="10.5" font-family="'JetBrains Mono', monospace">${escapeXml(summaryLabel)}</text>`);
 		}
 		if (badge) {
 			parts.push(`<g transform="translate(${badge.x}, ${badge.y})">`);
-			parts.push(`<rect x="0" y="0" width="${badge.width}" height="${badge.height}" rx="10" fill="${theme.stroke}" stroke="#ffffff" stroke-width="1.5"/>`);
+			parts.push(`<rect x="0" y="0" width="${badge.width}" height="${badge.height}" rx="10" fill="${lightTheme.stroke}" stroke="${surfaceBg}" stroke-width="1.5"/>`);
 			parts.push(`<text x="${badge.width / 2}" y="${badge.height / 2 + .5}" text-anchor="middle" dominant-baseline="middle" fill="#ffffff" font-size="11" font-weight="700" font-family="'JetBrains Mono', monospace">${escapeXml(badge.label)}</text>`);
 			parts.push("</g>");
 		}
@@ -4932,7 +5210,7 @@ function buildDiagramSvgString(doc, options, selection, embeddedFontCss = "") {
 	for (const item of visible.visibleEdges) {
 		const { edge, sourceBox: src, targetBox: tgt } = item;
 		const geom = computeEdgeGeometry(edge, src, tgt);
-		const theme = COLOR_THEMES[edge.colorTheme] ?? COLOR_THEMES.slate;
+		const theme = getColorTheme(edge.colorTheme, exportTheme);
 		const paths = generateEdgeSketchPaths(geom, theme.stroke, edge.seed, edge.lineStyle === "dashed", edge.arrowHead);
 		parts.push("<g>");
 		for (const p of paths) {
@@ -4942,13 +5220,14 @@ function buildDiagramSvgString(doc, options, selection, embeddedFontCss = "") {
 		if (edge.label.trim()) {
 			const labelText = edge.label.trim();
 			const labelWidth = Math.max(46, labelText.length * 7.6 + 16);
-			parts.push(`<g transform="translate(${geom.midpoint.x}, ${geom.midpoint.y})"><rect x="${-labelWidth / 2}" y="-11" width="${labelWidth}" height="22" rx="5" fill="#ffffff" fill-opacity="0.94" stroke="#e2e8f0" stroke-width="0.8"/><text x="0" y="1" text-anchor="middle" dominant-baseline="middle" fill="#1e293b" font-size="12.5" font-family="'Architects Daughter', cursive, sans-serif">${escapeXml(labelText)}</text></g>`);
+			parts.push(`<g transform="translate(${geom.midpoint.x}, ${geom.midpoint.y})"><rect x="${-labelWidth / 2}" y="-11" width="${labelWidth}" height="22" rx="5" fill="${surfaceBg}" fill-opacity="${isDark ? "0.96" : "0.94"}" stroke="${isDark ? "#64748b" : "#e2e8f0"}" stroke-width="0.8"/><text x="0" y="1" text-anchor="middle" dominant-baseline="middle" fill="${isDark ? "#ffffff" : "#1e293b"}" font-size="12.5" font-family="'Architects Daughter', cursive, sans-serif">${escapeXml(labelText)}</text></g>`);
 		}
 		if (edge.animated) parts.push(`<path d="${geom.svgPath}" fill="none" stroke="${theme.stroke}" stroke-width="3.4" stroke-linecap="round" stroke-dasharray="0.1 15" opacity="0.9"><animate attributeName="stroke-dashoffset" from="0" to="-15.1" dur="0.9s" repeatCount="indefinite"/></path>`);
 		parts.push("</g>");
 	}
 	for (const node of visible.visibleNodes) {
-		const theme = COLOR_THEMES[node.colorTheme] ?? COLOR_THEMES.slate;
+		const lightTheme = COLOR_THEMES[node.colorTheme] ?? COLOR_THEMES.slate;
+		const theme = getColorTheme(node.colorTheme, exportTheme);
 		const paths = generateNodeSketchPaths(node.width, node.height, theme.fill, theme.stroke, node.seed, node.stackCount);
 		const iconPaths = ICON_PATHS[node.iconKey] ?? ICON_PATHS.server;
 		const iconBoxSize = 36;
@@ -4965,19 +5244,19 @@ function buildDiagramSvgString(doc, options, selection, embeddedFontCss = "") {
 		parts.push("</g>");
 		parts.push(`<clipPath id="${clipId}"><rect x="${textX}" y="6" width="${Math.max(20, node.width - textX - 10)}" height="${node.height - 12}"/></clipPath>`);
 		parts.push(`<g clip-path="url(#${clipId})">`);
-		parts.push(`<text x="${textX}" y="${node.sublabel ? node.height / 2 - 7 : node.height / 2 + 1}" dominant-baseline="middle" fill="#0f172a" font-size="13" font-weight="600" font-family="'Architects Daughter', cursive, sans-serif">${escapeXml(node.label)}</text>`);
-		if (node.sublabel) parts.push(`<text x="${textX}" y="${node.height / 2 + 13}" dominant-baseline="middle" fill="#64748b" font-size="10.5" font-family="'JetBrains Mono', monospace">${escapeXml(node.sublabel)}</text>`);
+		parts.push(`<text x="${textX}" y="${node.sublabel ? node.height / 2 - 7 : node.height / 2 + 1}" dominant-baseline="middle" fill="${isDark ? "#ffffff" : "#0f172a"}" font-size="13" font-weight="600" font-family="'Architects Daughter', cursive, sans-serif">${escapeXml(node.label)}</text>`);
+		if (node.sublabel) parts.push(`<text x="${textX}" y="${node.height / 2 + 13}" dominant-baseline="middle" fill="${mutedText}" font-size="10.5" font-family="'JetBrains Mono', monospace">${escapeXml(node.sublabel)}</text>`);
 		parts.push("</g>");
 		if (badge) {
 			parts.push(`<g transform="translate(${badge.x}, ${badge.y})">`);
-			parts.push(`<rect x="0" y="0" width="${badge.width}" height="${badge.height}" rx="10" fill="${theme.stroke}" stroke="#ffffff" stroke-width="1.5"/>`);
+			parts.push(`<rect x="0" y="0" width="${badge.width}" height="${badge.height}" rx="10" fill="${lightTheme.stroke}" stroke="${surfaceBg}" stroke-width="1.5"/>`);
 			parts.push(`<text x="${badge.width / 2}" y="${badge.height / 2 + .5}" text-anchor="middle" dominant-baseline="middle" fill="#ffffff" font-size="11" font-weight="700" font-family="'JetBrains Mono', monospace">${escapeXml(badge.label)}</text>`);
 			parts.push("</g>");
 		}
 		parts.push("</g>");
 	}
 	for (const item of visible.visibleTexts) {
-		const theme = COLOR_THEMES[item.colorTheme] ?? COLOR_THEMES.amber;
+		const theme = getColorTheme(item.colorTheme, exportTheme);
 		const textClipId = `svg-txt-clip-${escapeXml(item.id)}`;
 		parts.push(`<g transform="translate(${item.x}, ${item.y})">`);
 		if (item.variant === "note") {
@@ -4986,7 +5265,7 @@ function buildDiagramSvgString(doc, options, selection, embeddedFontCss = "") {
 		}
 		const padX = item.variant === "note" ? 12 : 4;
 		const padY = item.variant === "note" ? 10 : 4;
-		const textColor = item.variant === "note" ? "#0f172a" : theme.stroke;
+		const textColor = item.variant === "note" ? isDark ? "#fef3c7" : "#0f172a" : theme.stroke;
 		const lines = wrapSketchTextLines(item.text, Math.max(24, item.width - padX * 2));
 		parts.push(`<clipPath id="${textClipId}"><rect x="4" y="4" width="${Math.max(20, item.width - 8)}" height="${Math.max(20, item.height - 8)}"/></clipPath>`);
 		parts.push(`<g clip-path="url(#${textClipId})">`);
@@ -9031,14 +9310,6 @@ var require_tags = /* @__PURE__ */ __commonJSMin(((exports) => {
 		set: set.set,
 		timestamp: timestamp.timestamp
 	};
-	const coreKnownTags = {
-		"tag:yaml.org,2002:binary": binary.binary,
-		"tag:yaml.org,2002:merge": merge.merge,
-		"tag:yaml.org,2002:omap": omap.omap,
-		"tag:yaml.org,2002:pairs": pairs.pairs,
-		"tag:yaml.org,2002:set": set.set,
-		"tag:yaml.org,2002:timestamp": timestamp.timestamp
-	};
 	function getTags(customTags, schemaName, addMergeTag) {
 		const schemaTags = schemas.get(schemaName);
 		if (schemaTags && !customTags) return addMergeTag && !schemaTags.includes(merge.merge) ? schemaTags.concat(merge.merge) : schemaTags.slice();
@@ -9064,7 +9335,14 @@ var require_tags = /* @__PURE__ */ __commonJSMin(((exports) => {
 			return tags;
 		}, []);
 	}
-	exports.coreKnownTags = coreKnownTags;
+	exports.coreKnownTags = {
+		"tag:yaml.org,2002:binary": binary.binary,
+		"tag:yaml.org,2002:merge": merge.merge,
+		"tag:yaml.org,2002:omap": omap.omap,
+		"tag:yaml.org,2002:pairs": pairs.pairs,
+		"tag:yaml.org,2002:set": set.set,
+		"tag:yaml.org,2002:timestamp": timestamp.timestamp
+	};
 	exports.getTags = getTags;
 }));
 // node_modules/yaml/dist/schema/Schema.js
@@ -9168,7 +9446,11 @@ var require_Document = /* @__PURE__ */ __commonJSMin(((exports) => {
 	var applyReviver = require_applyReviver();
 	var createNode = require_createNode();
 	var directives = require_directives();
-	var Document = class Document {
+	function assertCollection(contents) {
+		if (identity.isCollection(contents)) return true;
+		throw new Error("Expected a YAML collection as document contents");
+	}
+	exports.Document = class Document {
 		constructor(value, replacer, options) {
 			/** A comment before this Document */
 			this.commentBefore = null;
@@ -9429,11 +9711,6 @@ var require_Document = /* @__PURE__ */ __commonJSMin(((exports) => {
 			return stringifyDocument.stringifyDocument(this, options);
 		}
 	};
-	function assertCollection(contents) {
-		if (identity.isCollection(contents)) return true;
-		throw new Error("Expected a YAML collection as document contents");
-	}
-	exports.Document = Document;
 }));
 // node_modules/yaml/dist/errors.js
 var require_errors = /* @__PURE__ */ __commonJSMin(((exports) => {
@@ -12833,7 +13110,7 @@ var require_public_api = /* @__PURE__ */ __commonJSMin(((exports) => {
 	exports.parseDocument = parseDocument;
 	exports.stringify = stringify;
 }));
-// src/utils/iacImport.ts
+// src/utils/terraformImport.ts
 var import_dist = (/* @__PURE__ */ __commonJSMin(((exports) => {
 	var composer = require_composer();
 	var Document = require_Document();
@@ -12880,6 +13157,1281 @@ var import_dist = (/* @__PURE__ */ __commonJSMin(((exports) => {
 	exports.visit = visit.visit;
 	exports.visitAsync = visit.visitAsync;
 })))();
+const COMP_BY_ID$1 = new Map(CATALOG_COMPONENTS.map((c) => [c.id, c]));
+const RESOURCE_MAP = {
+	aws_route53_zone: {
+		catalogId: "aws-route53",
+		tier: 10,
+		isPublicEntry: true
+	},
+	aws_route53_record: {
+		catalogId: "aws-route53",
+		tier: 10,
+		isPublicEntry: true
+	},
+	aws_cloudfront_distribution: {
+		catalogId: "aws-cloudfront",
+		tier: 20,
+		isPublicEntry: true
+	},
+	aws_wafv2_web_acl: {
+		catalogId: "firewall",
+		providerOverride: "aws",
+		defaultSublabel: "AWS WAFv2",
+		tier: 20
+	},
+	aws_waf_web_acl: {
+		catalogId: "firewall",
+		providerOverride: "aws",
+		defaultSublabel: "AWS WAF",
+		tier: 20
+	},
+	aws_lb: {
+		catalogId: "load-balancer",
+		providerOverride: "aws",
+		defaultSublabel: "AWS ALB / NLB",
+		tier: 30,
+		isPublicEntry: true
+	},
+	aws_alb: {
+		catalogId: "load-balancer",
+		providerOverride: "aws",
+		defaultSublabel: "AWS ALB",
+		tier: 30,
+		isPublicEntry: true
+	},
+	aws_elb: {
+		catalogId: "load-balancer",
+		providerOverride: "aws",
+		defaultSublabel: "Classic ELB",
+		tier: 30,
+		isPublicEntry: true
+	},
+	aws_apigatewayv2_api: {
+		catalogId: "aws-apigw",
+		tier: 30,
+		isPublicEntry: true
+	},
+	aws_api_gateway_rest_api: {
+		catalogId: "aws-apigw",
+		tier: 30,
+		isPublicEntry: true
+	},
+	aws_cognito_user_pool: {
+		catalogId: "aws-cognito",
+		tier: 35,
+		isAsyncTarget: true
+	},
+	aws_instance: {
+		catalogId: "aws-ec2",
+		tier: 40
+	},
+	aws_launch_template: {
+		catalogId: "aws-ec2",
+		defaultSublabel: "Launch Template",
+		tier: 40
+	},
+	aws_autoscaling_group: {
+		catalogId: "aws-ec2",
+		defaultSublabel: "Auto Scaling",
+		tier: 40
+	},
+	aws_lambda_function: {
+		catalogId: "aws-lambda",
+		tier: 40
+	},
+	aws_ecs_cluster: {
+		catalogId: "aws-ecs",
+		defaultSublabel: "ECS Cluster",
+		tier: 40
+	},
+	aws_ecs_service: {
+		catalogId: "aws-ecs",
+		defaultSublabel: "ECS Service",
+		tier: 40
+	},
+	aws_eks_cluster: {
+		catalogId: "aws-eks",
+		tier: 40
+	},
+	aws_eks_node_group: {
+		catalogId: "aws-eks",
+		defaultSublabel: "EKS Node Group",
+		tier: 42
+	},
+	aws_sqs_queue: {
+		catalogId: "aws-sqs",
+		tier: 50,
+		isAsyncTarget: true
+	},
+	aws_sns_topic: {
+		catalogId: "aws-sns",
+		tier: 50,
+		isAsyncTarget: true
+	},
+	aws_kinesis_stream: {
+		catalogId: "aws-kinesis",
+		tier: 50,
+		isAsyncTarget: true
+	},
+	aws_kinesis_firehose_delivery_stream: {
+		catalogId: "aws-kinesis",
+		defaultSublabel: "Firehose",
+		tier: 50,
+		isAsyncTarget: true
+	},
+	aws_elasticache_cluster: {
+		catalogId: "aws-elasticache",
+		tier: 60,
+		isAsyncTarget: true
+	},
+	aws_elasticache_replication_group: {
+		catalogId: "aws-elasticache",
+		tier: 60,
+		isAsyncTarget: true
+	},
+	aws_db_instance: {
+		catalogId: "aws-rds",
+		tier: 60
+	},
+	aws_rds_cluster: {
+		catalogId: "aws-rds",
+		defaultSublabel: "Aurora Cluster",
+		tier: 60
+	},
+	aws_dynamodb_table: {
+		catalogId: "aws-dynamodb",
+		tier: 60
+	},
+	aws_s3_bucket: {
+		catalogId: "aws-s3",
+		tier: 60
+	},
+	aws_ecr_repository: {
+		catalogId: "container-registry",
+		providerOverride: "aws",
+		defaultSublabel: "Amazon ECR",
+		tier: 65,
+		isAsyncTarget: true
+	},
+	aws_secretsmanager_secret: {
+		catalogId: "secrets-vault",
+		providerOverride: "aws",
+		defaultSublabel: "Secrets Manager",
+		tier: 65,
+		isAsyncTarget: true
+	},
+	google_dns_managed_zone: {
+		catalogId: "dns",
+		providerOverride: "gcp",
+		defaultSublabel: "Cloud DNS",
+		tier: 10,
+		isPublicEntry: true
+	},
+	google_compute_security_policy: {
+		catalogId: "gcp-armor",
+		tier: 20
+	},
+	google_compute_global_forwarding_rule: {
+		catalogId: "gcp-lb",
+		tier: 30,
+		isPublicEntry: true
+	},
+	google_compute_url_map: {
+		catalogId: "gcp-lb",
+		defaultSublabel: "URL Map LB",
+		tier: 30,
+		isPublicEntry: true
+	},
+	google_compute_backend_service: {
+		catalogId: "gcp-lb",
+		defaultSublabel: "Backend Service",
+		tier: 32
+	},
+	google_cloud_run_v2_service: {
+		catalogId: "gcp-cloudrun",
+		tier: 40,
+		isPublicEntry: true
+	},
+	google_cloud_run_service: {
+		catalogId: "gcp-cloudrun",
+		tier: 40,
+		isPublicEntry: true
+	},
+	google_cloudfunctions2_function: {
+		catalogId: "gcp-functions",
+		tier: 40
+	},
+	google_cloudfunctions_function: {
+		catalogId: "gcp-functions",
+		tier: 40
+	},
+	google_container_cluster: {
+		catalogId: "gcp-gke",
+		tier: 40
+	},
+	google_compute_instance: {
+		catalogId: "server",
+		providerOverride: "gcp",
+		defaultSublabel: "Compute Engine",
+		tier: 40
+	},
+	google_compute_instance_group_manager: {
+		catalogId: "server",
+		providerOverride: "gcp",
+		defaultSublabel: "Managed IG",
+		tier: 40
+	},
+	google_pubsub_topic: {
+		catalogId: "gcp-pubsub",
+		tier: 50,
+		isAsyncTarget: true
+	},
+	google_pubsub_subscription: {
+		catalogId: "gcp-pubsub",
+		defaultSublabel: "Pub/Sub Sub",
+		tier: 52,
+		isAsyncTarget: true
+	},
+	google_redis_instance: {
+		catalogId: "gcp-memorystore",
+		tier: 60,
+		isAsyncTarget: true
+	},
+	google_sql_database_instance: {
+		catalogId: "gcp-cloudsql",
+		tier: 60
+	},
+	google_storage_bucket: {
+		catalogId: "gcp-gcs",
+		tier: 60
+	},
+	google_bigquery_dataset: {
+		catalogId: "gcp-bigquery",
+		tier: 60
+	},
+	google_bigquery_table: {
+		catalogId: "gcp-bigquery",
+		tier: 60
+	},
+	google_artifact_registry_repository: {
+		catalogId: "container-registry",
+		providerOverride: "gcp",
+		defaultSublabel: "Artifact Registry",
+		tier: 65,
+		isAsyncTarget: true
+	},
+	google_secret_manager_secret: {
+		catalogId: "secrets-vault",
+		providerOverride: "gcp",
+		defaultSublabel: "Secret Manager",
+		tier: 65,
+		isAsyncTarget: true
+	},
+	azurerm_dns_zone: {
+		catalogId: "dns",
+		providerOverride: "azure",
+		defaultSublabel: "Azure DNS",
+		tier: 10,
+		isPublicEntry: true
+	},
+	azurerm_cdn_frontdoor_profile: {
+		catalogId: "azure-frontdoor",
+		tier: 20,
+		isPublicEntry: true
+	},
+	azurerm_frontdoor: {
+		catalogId: "azure-frontdoor",
+		tier: 20,
+		isPublicEntry: true
+	},
+	azurerm_lb: {
+		catalogId: "load-balancer",
+		providerOverride: "azure",
+		defaultSublabel: "Azure LB",
+		tier: 30,
+		isPublicEntry: true
+	},
+	azurerm_application_gateway: {
+		catalogId: "load-balancer",
+		providerOverride: "azure",
+		defaultSublabel: "App Gateway",
+		tier: 30,
+		isPublicEntry: true
+	},
+	azurerm_linux_virtual_machine: {
+		catalogId: "azure-vm",
+		tier: 40
+	},
+	azurerm_windows_virtual_machine: {
+		catalogId: "azure-vm",
+		tier: 40
+	},
+	azurerm_virtual_machine: {
+		catalogId: "azure-vm",
+		tier: 40
+	},
+	azurerm_linux_virtual_machine_scale_set: {
+		catalogId: "azure-vm",
+		defaultSublabel: "VM Scale Set",
+		tier: 40
+	},
+	azurerm_linux_function_app: {
+		catalogId: "azure-functions",
+		tier: 40
+	},
+	azurerm_windows_function_app: {
+		catalogId: "azure-functions",
+		tier: 40
+	},
+	azurerm_function_app: {
+		catalogId: "azure-functions",
+		tier: 40
+	},
+	azurerm_kubernetes_cluster: {
+		catalogId: "azure-aks",
+		tier: 40
+	},
+	azurerm_servicebus_namespace: {
+		catalogId: "azure-servicebus",
+		tier: 50,
+		isAsyncTarget: true
+	},
+	azurerm_servicebus_queue: {
+		catalogId: "azure-servicebus",
+		tier: 50,
+		isAsyncTarget: true
+	},
+	azurerm_servicebus_topic: {
+		catalogId: "azure-servicebus",
+		tier: 50,
+		isAsyncTarget: true
+	},
+	azurerm_redis_cache: {
+		catalogId: "cache",
+		providerOverride: "azure",
+		defaultSublabel: "Azure Redis",
+		tier: 60,
+		isAsyncTarget: true
+	},
+	azurerm_mssql_server: {
+		catalogId: "azure-sql",
+		tier: 60
+	},
+	azurerm_mssql_database: {
+		catalogId: "azure-sql",
+		tier: 60
+	},
+	azurerm_postgresql_flexible_server: {
+		catalogId: "azure-sql",
+		defaultSublabel: "Azure Postgres",
+		tier: 60
+	},
+	azurerm_mysql_flexible_server: {
+		catalogId: "azure-sql",
+		defaultSublabel: "Azure MySQL",
+		tier: 60
+	},
+	azurerm_cosmosdb_account: {
+		catalogId: "azure-cosmos",
+		tier: 60
+	},
+	azurerm_storage_account: {
+		catalogId: "azure-blob",
+		tier: 60
+	},
+	azurerm_container_registry: {
+		catalogId: "container-registry",
+		providerOverride: "azure",
+		defaultSublabel: "Azure ACR",
+		tier: 65,
+		isAsyncTarget: true
+	},
+	azurerm_key_vault: {
+		catalogId: "secrets-vault",
+		providerOverride: "azure",
+		defaultSublabel: "Key Vault",
+		tier: 65,
+		isAsyncTarget: true
+	},
+	cloudflare_zone: {
+		catalogId: "dns",
+		providerOverride: "cloudflare",
+		defaultSublabel: "CF DNS Zone",
+		tier: 10,
+		isPublicEntry: true
+	},
+	cloudflare_record: {
+		catalogId: "dns",
+		providerOverride: "cloudflare",
+		defaultSublabel: "CF DNS Record",
+		tier: 10,
+		isPublicEntry: true
+	},
+	cloudflare_zero_trust_tunnel_cloudflared: {
+		catalogId: "cf-tunnel",
+		tier: 20,
+		isPublicEntry: true
+	},
+	cloudflare_tunnel: {
+		catalogId: "cf-tunnel",
+		tier: 20,
+		isPublicEntry: true
+	},
+	cloudflare_ruleset: {
+		catalogId: "cf-tunnel",
+		defaultSublabel: "CF WAF Rules",
+		tier: 20
+	},
+	cloudflare_worker_script: {
+		catalogId: "cf-workers",
+		tier: 35,
+		isPublicEntry: true
+	},
+	cloudflare_workers_script: {
+		catalogId: "cf-workers",
+		tier: 35,
+		isPublicEntry: true
+	},
+	cloudflare_r2_bucket: {
+		catalogId: "cf-r2",
+		tier: 60
+	},
+	cloudflare_d1_database: {
+		catalogId: "cf-d1",
+		tier: 60
+	},
+	cloudflare_workers_kv_namespace: {
+		catalogId: "cf-kv",
+		tier: 60,
+		isAsyncTarget: true
+	}
+};
+const CONTAINER_RESOURCE_TYPES = /* @__PURE__ */ new Set([
+	"aws_vpc",
+	"aws_subnet",
+	"google_compute_network",
+	"google_compute_subnetwork",
+	"azurerm_virtual_network",
+	"azurerm_subnet",
+	"azurerm_resource_group"
+]);
+const GLUE_RESOURCE_TYPES = /* @__PURE__ */ new Set([
+	"aws_lb_target_group",
+	"aws_lb_listener",
+	"aws_lb_listener_rule",
+	"aws_lb_target_group_attachment",
+	"aws_db_subnet_group",
+	"aws_elasticache_subnet_group",
+	"aws_security_group",
+	"aws_security_group_rule",
+	"aws_vpc_security_group_ingress_rule",
+	"aws_vpc_security_group_egress_rule",
+	"aws_route_table",
+	"aws_route_table_association",
+	"aws_internet_gateway",
+	"aws_nat_gateway",
+	"aws_eip",
+	"aws_iam_role",
+	"aws_iam_policy",
+	"aws_iam_role_policy",
+	"aws_iam_role_policy_attachment",
+	"aws_iam_instance_profile",
+	"aws_apigatewayv2_integration",
+	"aws_apigatewayv2_route",
+	"aws_apigatewayv2_stage",
+	"aws_api_gateway_resource",
+	"aws_api_gateway_method",
+	"aws_api_gateway_integration",
+	"aws_api_gateway_deployment",
+	"aws_lambda_permission",
+	"aws_lambda_event_source_mapping",
+	"aws_sns_topic_subscription",
+	"aws_s3_bucket_notification",
+	"aws_s3_bucket_policy",
+	"aws_s3_bucket_versioning",
+	"aws_s3_bucket_public_access_block",
+	"aws_s3_bucket_server_side_encryption_configuration",
+	"aws_wafv2_web_acl_association",
+	"aws_ecs_task_definition",
+	"aws_cloudwatch_log_group",
+	"aws_cloudwatch_event_rule",
+	"aws_cloudwatch_event_target",
+	"google_vpc_access_connector",
+	"google_compute_firewall",
+	"google_compute_router",
+	"google_compute_router_nat",
+	"google_compute_global_address",
+	"google_compute_target_https_proxy",
+	"google_compute_target_http_proxy",
+	"google_compute_region_network_endpoint_group",
+	"google_project_iam_member",
+	"google_service_account",
+	"google_cloud_run_service_iam_member",
+	"google_cloud_run_v2_service_iam_member",
+	"azurerm_network_interface",
+	"azurerm_network_security_group",
+	"azurerm_subnet_network_security_group_association",
+	"azurerm_public_ip",
+	"azurerm_service_plan",
+	"azurerm_storage_container",
+	"azurerm_role_assignment"
+]);
+const RESERVED_REF_ROOTS = /* @__PURE__ */ new Set([
+	"var",
+	"local",
+	"each",
+	"count",
+	"self",
+	"path",
+	"terraform",
+	"data",
+	"module",
+	"true",
+	"false",
+	"null"
+]);
+function sanitizeId$1(raw) {
+	return raw.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "item";
+}
+function createIdAllocator$1() {
+	const used = /* @__PURE__ */ new Set();
+	return (preferred) => {
+		if (!used.has(preferred)) {
+			used.add(preferred);
+			return preferred;
+		}
+		let suffix = 2;
+		while (used.has(`${preferred}-${suffix}`)) suffix++;
+		const unique = `${preferred}-${suffix}`;
+		used.add(unique);
+		return unique;
+	};
+}
+function truncateText(text, maxLen = 36) {
+	if (text.length <= maxLen) return text;
+	return `${text.slice(0, maxLen - 1)}…`;
+}
+function humanizeTfName(name) {
+	return name.replace(/[_-]+/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase()).trim();
+}
+/**
+* Strips HCL comments (#, //, /* ... *\/) while preserving string literals and heredocs.
+*/
+function stripHclComments(input) {
+	let out = "";
+	let i = 0;
+	const len = input.length;
+	while (i < len) {
+		const ch = input[i];
+		const next = input[i + 1];
+		if (ch === "\"") {
+			out += ch;
+			i++;
+			while (i < len) {
+				const c = input[i];
+				out += c;
+				if (c === "\\" && i + 1 < len) {
+					out += input[i + 1];
+					i += 2;
+					continue;
+				}
+				i++;
+				if (c === "\"") break;
+			}
+			continue;
+		}
+		if (ch === "<" && next === "<") {
+			const hm = input.slice(i).match(/^<<-?([A-Za-z_][A-Za-z0-9_]*)[ \t]*\r?\n/);
+			if (hm) {
+				const marker = hm[1];
+				out += hm[0];
+				i += hm[0].length;
+				const endRe = new RegExp(`^[ \\t]*${marker}[ \\t]*(?:\\r?\\n|$)`, "m");
+				const tail = input.slice(i);
+				const endMatch = endRe.exec(tail);
+				if (endMatch) {
+					const sliceLen = endMatch.index + endMatch[0].length;
+					out += tail.slice(0, sliceLen);
+					i += sliceLen;
+				} else {
+					out += tail;
+					i = len;
+				}
+				continue;
+			}
+		}
+		if (ch === "#" || ch === "/" && next === "/") {
+			while (i < len && input[i] !== "\n") i++;
+			continue;
+		}
+		if (ch === "/" && next === "*") {
+			i += 2;
+			while (i < len && !(input[i] === "*" && input[i + 1] === "/")) {
+				if (input[i] === "\n") out += "\n";
+				i++;
+			}
+			i += 2;
+			continue;
+		}
+		out += ch;
+		i++;
+	}
+	return out;
+}
+/**
+* Extracts top-level HCL blocks (resource, data, module, provider, variable, locals, terraform).
+*/
+function parseTopLevelHclBlocks(raw) {
+	const src = stripHclComments(raw);
+	const blocks = [];
+	let i = 0;
+	const len = src.length;
+	const skipWs = () => {
+		while (i < len && /\s/.test(src[i])) i++;
+	};
+	const readIdent = () => {
+		const start = i;
+		while (i < len && /[A-Za-z0-9_-]/.test(src[i])) i++;
+		return src.slice(start, i);
+	};
+	const readQuoted = () => {
+		i++;
+		let val = "";
+		while (i < len) {
+			const c = src[i];
+			if (c === "\\" && i + 1 < len) {
+				val += src[i + 1];
+				i += 2;
+				continue;
+			}
+			if (c === "\"") {
+				i++;
+				break;
+			}
+			val += c;
+			i++;
+		}
+		return val;
+	};
+	const readBracedBody = () => {
+		i++;
+		const start = i;
+		let depth = 1;
+		while (i < len && depth > 0) {
+			const c = src[i];
+			if (c === "\"") {
+				i++;
+				while (i < len) {
+					if (src[i] === "\\" && i + 1 < len) {
+						i += 2;
+						continue;
+					}
+					if (src[i] === "\"") {
+						i++;
+						break;
+					}
+					i++;
+				}
+				continue;
+			}
+			if (c === "{") depth++;
+			else if (c === "}") {
+				depth--;
+				if (depth === 0) {
+					const body = src.slice(start, i);
+					i++;
+					return body;
+				}
+			}
+			i++;
+		}
+		return src.slice(start, i);
+	};
+	while (i < len) {
+		skipWs();
+		if (i >= len) break;
+		const keyword = readIdent();
+		if (!keyword) {
+			i++;
+			continue;
+		}
+		const labels = [];
+		while (i < len) {
+			skipWs();
+			if (src[i] === "\"") labels.push(readQuoted());
+			else if (src[i] === "{") {
+				const body = readBracedBody();
+				blocks.push({
+					keyword,
+					labels,
+					body
+				});
+				break;
+			} else if (src[i] === "=") {
+				while (i < len && src[i] !== "\n") i++;
+				break;
+			} else if (/[A-Za-z0-9_-]/.test(src[i])) labels.push(readIdent());
+			else {
+				i++;
+				break;
+			}
+		}
+	}
+	return blocks;
+}
+function extractStringAttr(body, attrName, varDefaults) {
+	const strRe = new RegExp(`(?:^|\\n)[ \\t]*${attrName}[ \\t]*=[ \\t]*"([^"\\n]*)"`);
+	const sm = body.match(strRe);
+	if (sm) return sm[1].trim();
+	const listRe = new RegExp(`(?:^|\\n)[ \\t]*${attrName}[ \\t]*=[ \\t]*\\[[ \\t\\n]*"([^"\\n]*)"`);
+	const lm = body.match(listRe);
+	if (lm) return lm[1].trim();
+	const varRe = new RegExp(`(?:^|\\n)[ \\t]*${attrName}[ \\t]*=[ \\t]*var\\.([A-Za-z0-9_-]+)`);
+	const vm = body.match(varRe);
+	if (vm && varDefaults.has(vm[1])) return varDefaults.get(vm[1]);
+}
+function extractBoolAttr(body, attrName) {
+	const re = new RegExp(`(?:^|\\n)[ \\t]*${attrName}[ \\t]*=[ \\t]*(true|false)\\b`);
+	const m = body.match(re);
+	if (!m) return void 0;
+	return m[1] === "true";
+}
+function extractNumberAttr(body, attrName) {
+	const re = new RegExp(`(?:^|\\n)[ \\t]*${attrName}[ \\t]*=[ \\t]*([0-9]+)\\b`);
+	const m = body.match(re);
+	if (!m) return void 0;
+	const num = Number(m[1]);
+	return Number.isFinite(num) ? num : void 0;
+}
+function extractTagName(body, varDefaults) {
+	const tagsBlock = body.match(/\btags\s*=?\s*\{([\s\S]*?)\}/);
+	if (!tagsBlock) return void 0;
+	return extractStringAttr(tagsBlock[1], "Name", varDefaults) ?? extractStringAttr(tagsBlock[1], "name", varDefaults);
+}
+/**
+* Extracts all `<resource_type>.<resource_name>` references from an HCL block body
+* (including inside `${...}` interpolations and `data.<type>.<name>` references).
+*/
+function extractResourceRefs(body) {
+	const refs = /* @__PURE__ */ new Set();
+	const dataRe = /\bdata\.([a-z][a-z0-9_]*)\.([A-Za-z0-9_-]+)\b/g;
+	let m;
+	while ((m = dataRe.exec(body)) !== null) refs.add(`data.${m[1]}.${m[2]}`);
+	const modRe = /\bmodule\.([A-Za-z0-9_-]+)\b/g;
+	while ((m = modRe.exec(body)) !== null) refs.add(`module.${m[1]}`);
+	const resRe = /\b([a-z][a-z0-9_]*_[a-z0-9_]+)\.([A-Za-z0-9_-]+)\b/g;
+	while ((m = resRe.exec(body)) !== null) {
+		if (RESERVED_REF_ROOTS.has(m[1])) continue;
+		refs.add(`${m[1]}.${m[2]}`);
+	}
+	return [...refs];
+}
+function inferProviderFromType(tfType) {
+	if (tfType.startsWith("aws_")) return "aws";
+	if (tfType.startsWith("google_")) return "gcp";
+	if (tfType.startsWith("azurerm_")) return "azure";
+	if (tfType.startsWith("cloudflare_")) return "cloudflare";
+	if (tfType.startsWith("kubernetes_") || tfType.startsWith("helm_")) return "k8s";
+	return "generic";
+}
+function classifyTerraformModule(source, name) {
+	const s = `${source} ${name}`.toLowerCase();
+	if (s.includes("vpc") || s.includes("network")) return {
+		kind: "group",
+		groupKind: "vpc",
+		colorTheme: "indigo"
+	};
+	if (s.includes("eks")) return {
+		kind: "node",
+		spec: {
+			catalogId: "aws-eks",
+			tier: 40
+		}
+	};
+	if (s.includes("gke")) return {
+		kind: "node",
+		spec: {
+			catalogId: "gcp-gke",
+			tier: 40
+		}
+	};
+	if (s.includes("aks")) return {
+		kind: "node",
+		spec: {
+			catalogId: "azure-aks",
+			tier: 40
+		}
+	};
+	if (s.includes("rds") || s.includes("aurora")) return {
+		kind: "node",
+		spec: {
+			catalogId: "aws-rds",
+			tier: 60
+		}
+	};
+	if (s.includes("cloudsql") || s.includes("sql")) return {
+		kind: "node",
+		spec: {
+			catalogId: "database",
+			tier: 60
+		}
+	};
+	if (s.includes("s3")) return {
+		kind: "node",
+		spec: {
+			catalogId: "aws-s3",
+			tier: 60
+		}
+	};
+	if (s.includes("gcs") || s.includes("storage")) return {
+		kind: "node",
+		spec: {
+			catalogId: "storage",
+			tier: 60
+		}
+	};
+	if (s.includes("alb") || s.includes("elb") || s.includes("load-bal")) return {
+		kind: "node",
+		spec: {
+			catalogId: "load-balancer",
+			tier: 30,
+			isPublicEntry: true
+		}
+	};
+	if (s.includes("cloudfront") || s.includes("cdn")) return {
+		kind: "node",
+		spec: {
+			catalogId: "aws-cloudfront",
+			tier: 20,
+			isPublicEntry: true
+		}
+	};
+	if (s.includes("lambda")) return {
+		kind: "node",
+		spec: {
+			catalogId: "aws-lambda",
+			tier: 40
+		}
+	};
+	if (s.includes("ecs")) return {
+		kind: "node",
+		spec: {
+			catalogId: "aws-ecs",
+			tier: 40
+		}
+	};
+	if (s.includes("redis") || s.includes("elasticache") || s.includes("cache")) return {
+		kind: "node",
+		spec: {
+			catalogId: "cache",
+			tier: 60,
+			isAsyncTarget: true
+		}
+	};
+	if (s.includes("sqs") || s.includes("pubsub") || s.includes("kafka") || s.includes("queue")) return {
+		kind: "node",
+		spec: {
+			catalogId: "queue",
+			tier: 50,
+			isAsyncTarget: true
+		}
+	};
+	return {
+		kind: "node",
+		spec: {
+			catalogId: "server",
+			defaultSublabel: "Terraform Module",
+			tier: 40
+		}
+	};
+}
+function makeCatalogNode$1(params) {
+	const comp = COMP_BY_ID$1.get(params.catalogId) ?? COMP_BY_ID$1.get("server");
+	const label = params.label.trim() || comp.label;
+	const stackCount = normalizeStackCount(params.stackCount);
+	return {
+		id: params.id,
+		type: comp.id,
+		provider: params.providerOverride ?? comp.provider,
+		label,
+		sublabel: truncateText(params.sublabel ?? comp.defaultSublabel),
+		iconKey: comp.iconKey,
+		x: 0,
+		y: 0,
+		width: computeSafeNodeWidth(label, 184),
+		height: 76,
+		colorTheme: comp.colorTheme,
+		seed: params.seed,
+		...stackCount > 1 ? { stackCount } : {},
+		...params.parentId ? { parentId: params.parentId } : {}
+	};
+}
+/**
+* Heuristic check to distinguish Terraform HCL from YAML before attempting YAML parsing.
+*/
+function looksLikeTerraformHcl(raw) {
+	const stripped = stripHclComments(raw);
+	return /(?:^|\n)\s*resource\s+"[a-z][a-z0-9_]+"\s+"[A-Za-z0-9_-]+"\s*\{/.test(stripped) || /(?:^|\n)\s*module\s+"[A-Za-z0-9_-]+"\s*\{/.test(stripped) || /(?:^|\n)\s*terraform\s*\{/.test(stripped) || /(?:^|\n)\s*provider\s+"[a-z][a-z0-9_-]+"\s*\{/.test(stripped);
+}
+/**
+* Parses Terraform HCL (`.tf`) definitions for AWS, GCP, Azure, and Cloudflare into a laid-out
+* InfraSketch v2 `DiagramDocument`.
+*/
+function importTerraformHcl(rawHcl, options = {}) {
+	if (!rawHcl.trim()) return {
+		ok: false,
+		error: "Konten Terraform (.tf) kosong."
+	};
+	const blocks = parseTopLevelHclBlocks(rawHcl);
+	if (blocks.length === 0) return {
+		ok: false,
+		error: "Tidak ditemukan blok Terraform HCL (resource / module) yang valid."
+	};
+	const warnings = [];
+	const varDefaults = /* @__PURE__ */ new Map();
+	const providerRegions = /* @__PURE__ */ new Map();
+	for (const b of blocks) if (b.keyword === "variable" && b.labels[0]) {
+		const def = extractStringAttr(b.body, "default", varDefaults);
+		if (def !== void 0) varDefaults.set(b.labels[0], def);
+	} else if (b.keyword === "provider" && b.labels[0]) {
+		const reg = extractStringAttr(b.body, "region", varDefaults) ?? extractStringAttr(b.body, "location", varDefaults);
+		if (reg) providerRegions.set(b.labels[0], reg);
+	}
+	const allocGroupId = createIdAllocator$1();
+	const allocNodeId = createIdAllocator$1();
+	const allocEdgeId = createIdAllocator$1();
+	let seed = 3101;
+	const entities = /* @__PURE__ */ new Map();
+	const resourceBlocks = [];
+	const moduleBlocks = [];
+	const glueBlocks = [];
+	for (const b of blocks) if (b.keyword === "resource" && b.labels.length >= 2) {
+		const [tfType, tfName] = b.labels;
+		const key = `${tfType}.${tfName}`;
+		const ent = {
+			key,
+			tfType,
+			tfName,
+			body: b.body,
+			refs: extractResourceRefs(b.body)
+		};
+		entities.set(key, ent);
+		if (GLUE_RESOURCE_TYPES.has(tfType)) glueBlocks.push(ent);
+		else resourceBlocks.push(ent);
+	} else if (b.keyword === "data" && b.labels.length >= 2) {
+		const [tfType, tfName] = b.labels;
+		const key = `data.${tfType}.${tfName}`;
+		const ent = {
+			key,
+			tfType,
+			tfName,
+			body: b.body,
+			refs: extractResourceRefs(b.body),
+			isData: true
+		};
+		entities.set(key, ent);
+		if (CONTAINER_RESOURCE_TYPES.has(tfType)) resourceBlocks.push(ent);
+	} else if (b.keyword === "module" && b.labels.length >= 1) {
+		const tfName = b.labels[0];
+		const key = `module.${tfName}`;
+		const ent = {
+			key,
+			tfType: "module",
+			tfName,
+			body: b.body,
+			refs: extractResourceRefs(b.body)
+		};
+		entities.set(key, ent);
+		moduleBlocks.push(ent);
+	}
+	if (resourceBlocks.length === 0 && moduleBlocks.length === 0) return {
+		ok: false,
+		error: "Tidak ditemukan blok `resource` atau `module` Terraform untuk dijadikan diagram."
+	};
+	const allReferencedKeys = /* @__PURE__ */ new Set();
+	for (const ent of [
+		...resourceBlocks,
+		...moduleBlocks,
+		...glueBlocks
+	]) for (const r of ent.refs) allReferencedKeys.add(r);
+	const groups = [];
+	const nodes = [];
+	const edges = [];
+	const keyToGroupId = /* @__PURE__ */ new Map();
+	const keyToGroupKind = /* @__PURE__ */ new Map();
+	const keyToNodeId = /* @__PURE__ */ new Map();
+	const keyToSpec = /* @__PURE__ */ new Map();
+	const containerEntities = resourceBlocks.filter((e) => CONTAINER_RESOURCE_TYPES.has(e.tfType) && (!e.isData || allReferencedKeys.has(e.key)));
+	for (const mod of moduleBlocks) {
+		const classified = classifyTerraformModule(extractStringAttr(mod.body, "source", varDefaults) ?? "", mod.tfName);
+		if (classified.kind === "group") {
+			const gid = allocGroupId(`grp-${sanitizeId$1(mod.tfName)}`);
+			const cidr = extractStringAttr(mod.body, "cidr", varDefaults) ?? extractStringAttr(mod.body, "cidr_block", varDefaults);
+			groups.push({
+				id: gid,
+				kind: classified.groupKind,
+				label: truncateText(humanizeTfName(mod.tfName), 22),
+				meta: cidr ?? "module",
+				x: 0,
+				y: 0,
+				width: 520,
+				height: 340,
+				colorTheme: classified.colorTheme,
+				seed: seed++
+			});
+			keyToGroupId.set(mod.key, gid);
+			keyToGroupKind.set(mod.key, classified.groupKind);
+		}
+	}
+	const containerOrder = (tfType) => {
+		if (tfType === "azurerm_resource_group") return 0;
+		if (tfType === "aws_vpc" || tfType === "google_compute_network" || tfType === "azurerm_virtual_network") return 1;
+		return 2;
+	};
+	containerEntities.sort((a, b) => containerOrder(a.tfType) - containerOrder(b.tfType));
+	for (const ent of containerEntities) {
+		const tagName = extractTagName(ent.body, varDefaults);
+		const explicitName = extractStringAttr(ent.body, "name", varDefaults);
+		const labelBase = tagName || explicitName || humanizeTfName(ent.tfName);
+		const gid = allocGroupId(`grp-${sanitizeId$1(ent.tfName)}`);
+		let kind = "vpc";
+		let colorTheme = "indigo";
+		let meta = "";
+		if (ent.tfType === "azurerm_resource_group") {
+			kind = "az";
+			colorTheme = "slate";
+			meta = extractStringAttr(ent.body, "location", varDefaults) ?? "Resource Group";
+		} else if (ent.tfType === "aws_vpc" || ent.tfType === "google_compute_network" || ent.tfType === "azurerm_virtual_network") {
+			kind = "vpc";
+			colorTheme = "indigo";
+			meta = extractStringAttr(ent.body, "cidr_block", varDefaults) ?? extractStringAttr(ent.body, "address_space", varDefaults) ?? providerRegions.get("aws") ?? providerRegions.get("google") ?? "VPC";
+		} else {
+			const isPublic = extractBoolAttr(ent.body, "map_public_ip_on_launch") === true || /\bpublic\b/i.test(`${ent.tfName} ${labelBase}`);
+			kind = isPublic ? "subnet-public" : "subnet-private";
+			colorTheme = isPublic ? "sky" : "emerald";
+			const cidr = extractStringAttr(ent.body, "cidr_block", varDefaults) ?? extractStringAttr(ent.body, "ip_cidr_range", varDefaults) ?? extractStringAttr(ent.body, "address_prefixes", varDefaults);
+			const az = extractStringAttr(ent.body, "availability_zone", varDefaults) ?? extractStringAttr(ent.body, "region", varDefaults);
+			meta = cidr || az || (isPublic ? "public" : "private");
+		}
+		let parentId;
+		for (const ref of ent.refs) {
+			const refGid = keyToGroupId.get(ref);
+			const refKind = keyToGroupKind.get(ref);
+			if (!refGid || !refKind) continue;
+			if (kind.startsWith("subnet-") && refKind === "vpc") {
+				parentId = refGid;
+				break;
+			}
+			if (kind === "vpc" && refKind === "az") {
+				parentId = refGid;
+				break;
+			}
+		}
+		groups.push({
+			id: gid,
+			kind,
+			label: truncateText(labelBase, 22),
+			meta: truncateText(meta, 26),
+			x: 0,
+			y: 0,
+			width: kind === "vpc" ? 520 : 320,
+			height: kind === "vpc" ? 340 : 220,
+			colorTheme,
+			seed: seed++,
+			...parentId ? { parentId } : {}
+		});
+		keyToGroupId.set(ent.key, gid);
+		keyToGroupKind.set(ent.key, kind);
+	}
+	const glueRefMap = /* @__PURE__ */ new Map();
+	for (const g of glueBlocks) glueRefMap.set(g.key, g.refs);
+	const findContainerParent = (refs) => {
+		const queue = [...refs];
+		const visited = new Set(queue);
+		let bestSubnet;
+		let bestVpc;
+		let bestAz;
+		while (queue.length > 0) {
+			const cur = queue.shift();
+			const gid = keyToGroupId.get(cur);
+			const gKind = keyToGroupKind.get(cur);
+			if (gid && gKind) {
+				if (gKind.startsWith("subnet-") && !bestSubnet) bestSubnet = gid;
+				else if (gKind === "vpc" && !bestVpc) bestVpc = gid;
+				else if (gKind === "az" && !bestAz) bestAz = gid;
+			}
+			const nextRefs = glueRefMap.get(cur);
+			if (nextRefs) {
+				for (const nr of nextRefs) if (!visited.has(nr)) {
+					visited.add(nr);
+					queue.push(nr);
+				}
+			}
+		}
+		return bestSubnet ?? bestVpc ?? bestAz;
+	};
+	const componentEntities = resourceBlocks.filter((e) => !CONTAINER_RESOURCE_TYPES.has(e.tfType) && !e.isData);
+	for (const ent of componentEntities) {
+		const mapped = RESOURCE_MAP[ent.tfType];
+		if (!mapped) {
+			warnings.push(`Resource Terraform "${ent.tfType}.${ent.tfName}" tidak dipetakan dan dilewati.`);
+			continue;
+		}
+		const tagName = extractTagName(ent.body, varDefaults);
+		const explicitName = extractStringAttr(ent.body, "function_name", varDefaults) ?? extractStringAttr(ent.body, "cluster_name", varDefaults) ?? extractStringAttr(ent.body, "bucket", varDefaults) ?? extractStringAttr(ent.body, "identifier", varDefaults) ?? extractStringAttr(ent.body, "name", varDefaults);
+		const label = truncateText(tagName || explicitName || humanizeTfName(ent.tfName), 22);
+		const sublabelDetail = extractStringAttr(ent.body, "instance_type", varDefaults) ?? extractStringAttr(ent.body, "instance_class", varDefaults) ?? extractStringAttr(ent.body, "machine_type", varDefaults) ?? extractStringAttr(ent.body, "size", varDefaults) ?? extractStringAttr(ent.body, "runtime", varDefaults) ?? extractStringAttr(ent.body, "engine", varDefaults) ?? extractStringAttr(ent.body, "database_version", varDefaults) ?? extractStringAttr(ent.body, "node_type", varDefaults) ?? extractStringAttr(ent.body, "sku_name", varDefaults) ?? extractStringAttr(ent.body, "load_balancer_type", varDefaults);
+		const countVal = extractNumberAttr(ent.body, "count") ?? extractNumberAttr(ent.body, "desired_count");
+		const stackCount = countVal && countVal > 1 ? Math.min(99, countVal) : void 0;
+		const parentId = findContainerParent(ent.refs);
+		const nid = allocNodeId(`node-${sanitizeId$1(ent.tfName)}`);
+		nodes.push(makeCatalogNode$1({
+			id: nid,
+			catalogId: mapped.catalogId,
+			label,
+			sublabel: sublabelDetail || mapped.defaultSublabel,
+			seed: seed++,
+			stackCount,
+			parentId,
+			providerOverride: mapped.providerOverride ?? inferProviderFromType(ent.tfType)
+		}));
+		keyToNodeId.set(ent.key, nid);
+		keyToSpec.set(ent.key, mapped);
+	}
+	for (const mod of moduleBlocks) {
+		if (keyToGroupId.has(mod.key)) continue;
+		const source = extractStringAttr(mod.body, "source", varDefaults) ?? "";
+		const classified = classifyTerraformModule(source, mod.tfName);
+		if (classified.kind !== "node") continue;
+		const nid = allocNodeId(`node-${sanitizeId$1(mod.tfName)}`);
+		const parentId = findContainerParent(mod.refs);
+		nodes.push(makeCatalogNode$1({
+			id: nid,
+			catalogId: classified.spec.catalogId,
+			label: truncateText(humanizeTfName(mod.tfName), 22),
+			sublabel: classified.spec.defaultSublabel ?? (source ? truncateText(source.split("/").slice(-2).join("/"), 28) : void 0),
+			seed: seed++,
+			parentId
+		}));
+		keyToNodeId.set(mod.key, nid);
+		keyToSpec.set(mod.key, classified.spec);
+	}
+	if (groups.length === 0 && nodes.length === 0) return {
+		ok: false,
+		error: "Tidak ada resource Terraform yang dikenali (AWS, GCP, Azure, atau Cloudflare) untuk digambar."
+	};
+	const edgeKeys = /* @__PURE__ */ new Set();
+	const addEdge = (srcId, srcKind, tgtId, tgtKind, label, lineStyle, colorTheme) => {
+		if (srcId === tgtId && srcKind === tgtKind) return;
+		const pairKey = `${srcKind}:${srcId}->${tgtKind}:${tgtId}`;
+		const revKey = `${tgtKind}:${tgtId}->${srcKind}:${srcId}`;
+		if (edgeKeys.has(pairKey) || edgeKeys.has(revKey)) return;
+		edgeKeys.add(pairKey);
+		edges.push({
+			id: allocEdgeId("edge-tf"),
+			sourceId: srcId,
+			sourceKind: srcKind,
+			sourceAnchor: "right",
+			targetId: tgtId,
+			targetKind: tgtKind,
+			targetAnchor: "left",
+			label,
+			lineStyle,
+			routing: "curved",
+			arrowHead: "end",
+			colorTheme,
+			seed: seed++
+		});
+	};
+	const connectResourceKeys = (keyA, keyB, overrideLabel, forceDashed) => {
+		const idA = keyToNodeId.get(keyA);
+		const idB = keyToNodeId.get(keyB);
+		if (!idA || !idB || idA === idB) return;
+		const specA = keyToSpec.get(keyA);
+		const specB = keyToSpec.get(keyB);
+		const tierA = specA?.tier ?? 40;
+		const tierB = specB?.tier ?? 40;
+		let srcKey = keyA;
+		let tgtKey = keyB;
+		if (tierA > tierB) {
+			srcKey = keyB;
+			tgtKey = keyA;
+		}
+		const srcId = keyToNodeId.get(srcKey);
+		const tgtId = keyToNodeId.get(tgtKey);
+		const tgtSpec = keyToSpec.get(tgtKey);
+		const srcSpec = keyToSpec.get(srcKey);
+		const isDashed = Boolean(forceDashed || tgtSpec?.isAsyncTarget || srcSpec?.isAsyncTarget);
+		const label = overrideLabel ?? (tgtSpec?.isAsyncTarget ? "Async" : (srcSpec?.tier ?? 40) <= 30 ? "HTTPS" : "");
+		const color = isDashed ? "amber" : (srcSpec?.tier ?? 40) <= 30 ? "violet" : "slate";
+		addEdge(srcId, "node", tgtId, "node", label, isDashed ? "dashed" : "solid", color);
+	};
+	for (const ent of [...componentEntities, ...moduleBlocks]) {
+		if (!keyToNodeId.has(ent.key)) continue;
+		for (const ref of ent.refs) if (keyToNodeId.has(ref)) connectResourceKeys(ent.key, ref);
+	}
+	const glueConnectedNodes = (startGlueKey) => {
+		const found = /* @__PURE__ */ new Set();
+		const queue = [startGlueKey];
+		const visited = /* @__PURE__ */ new Set([startGlueKey]);
+		while (queue.length > 0) {
+			const cur = queue.shift();
+			const refs = glueRefMap.get(cur) ?? [];
+			for (const r of refs) if (keyToNodeId.has(r)) found.add(r);
+			else if (glueRefMap.has(r) && !visited.has(r)) {
+				visited.add(r);
+				queue.push(r);
+			}
+		}
+		for (const other of glueBlocks) if (other.refs.includes(startGlueKey)) {
+			for (const r of other.refs) if (keyToNodeId.has(r)) found.add(r);
+		}
+		return [...found];
+	};
+	for (const glue of glueBlocks) {
+		if (glue.tfType.includes("subnet_group") || glue.tfType.includes("security_group") || glue.tfType.includes("route_table") || glue.tfType.includes("iam_") || glue.tfType.includes("role_assignment") || glue.tfType.includes("network_interface")) continue;
+		const touched = glueConnectedNodes(glue.key);
+		if (touched.length < 2) continue;
+		const isEventGlue = glue.tfType.includes("event_source_mapping") || glue.tfType.includes("subscription") || glue.tfType.includes("notification") || glue.tfType.includes("event_target");
+		const isInvokeGlue = glue.tfType.includes("integration") || glue.tfType.includes("route");
+		for (let i = 0; i < touched.length; i++) for (let j = i + 1; j < touched.length; j++) connectResourceKeys(touched[i], touched[j], isEventGlue ? "Trigger" : isInvokeGlue ? "Invoke" : void 0, isEventGlue);
+	}
+	const publicEntries = [...keyToNodeId.entries()].filter(([k]) => keyToSpec.get(k)?.isPublicEntry).sort((a, b) => (keyToSpec.get(a[0])?.tier ?? 40) - (keyToSpec.get(b[0])?.tier ?? 40));
+	if (publicEntries.length > 0) {
+		const minTier = keyToSpec.get(publicEntries[0][0])?.tier ?? 30;
+		const outermost = publicEntries.filter(([k]) => (keyToSpec.get(k)?.tier ?? 40) === minTier);
+		const clientId = allocNodeId("node-client");
+		nodes.unshift(makeCatalogNode$1({
+			id: clientId,
+			catalogId: "client",
+			label: "Client / Web",
+			sublabel: "External Traffic",
+			seed: seed++
+		}));
+		for (const [, targetNodeId] of outermost) addEdge(clientId, "node", targetNodeId, "node", "HTTPS", "solid", "violet");
+	}
+	const detectedProviders = new Set(nodes.map((n) => n.provider).filter((p) => p !== "generic"));
+	const providerTitle = detectedProviders.size === 1 ? `${[...detectedProviders][0].toUpperCase()} Terraform Architecture` : "Terraform Cloud Architecture";
+	return {
+		ok: true,
+		doc: autoLayoutDiagram({
+			version: 2,
+			title: options.title?.trim() || providerTitle,
+			updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+			groups,
+			nodes,
+			texts: [],
+			edges
+		}, {
+			direction: options.direction ?? "LR",
+			updateAnchors: true
+		}),
+		detectedFormat: "terraform",
+		warnings
+	};
+}
+// src/utils/iacImport.ts
 function isRecord(val) {
 	return Boolean(val && typeof val === "object" && !Array.isArray(val));
 }
@@ -13634,14 +15186,19 @@ function importKubernetesYaml(docs, options, warnings) {
 	};
 }
 /**
-* Parses Docker Compose or multi-document Kubernetes YAML into a laid-out
+* Parses Docker Compose, multi-document Kubernetes YAML, or Terraform HCL (`.tf`) into a laid-out
 * InfraSketch v2 `DiagramDocument`.
 */
 function importIacYaml(rawYaml, options = {}) {
 	if (!rawYaml.trim()) return {
 		ok: false,
-		error: "Konten YAML kosong."
+		error: "Konten IaC / YAML kosong."
 	};
+	const requested = options.format ?? "auto";
+	if (requested === "terraform" || requested === "auto" && looksLikeTerraformHcl(rawYaml)) return importTerraformHcl(rawYaml, {
+		title: options.title,
+		direction: options.direction
+	});
 	let parsedDocs = [];
 	const warnings = [];
 	try {
@@ -13664,7 +15221,6 @@ function importIacYaml(rawYaml, options = {}) {
 		ok: false,
 		error: "Tidak ditemukan objek YAML yang valid."
 	};
-	const requested = options.format ?? "auto";
 	const hasK8s = parsedDocs.some((d) => typeof d.apiVersion === "string" && typeof d.kind === "string");
 	const composeDoc = parsedDocs.find((d) => isRecord(d.services));
 	let detected = null;
@@ -13674,7 +15230,7 @@ function importIacYaml(rawYaml, options = {}) {
 	else if (composeDoc) detected = "compose";
 	if (!detected) return {
 		ok: false,
-		error: "Format YAML tidak dikenali sebagai Docker Compose (services) atau Kubernetes manifest (apiVersion + kind)."
+		error: "Format tidak dikenali sebagai Docker Compose (services), Kubernetes manifest (apiVersion + kind), atau Terraform HCL (resource/module)."
 	};
 	if (detected === "k8s") return importKubernetesYaml(parsedDocs, options, warnings);
 	return importDockerCompose(composeDoc, options, warnings);
@@ -13769,6 +15325,7 @@ function parseCliArgs(argv) {
 		"--out",
 		"--output",
 		"--bg",
+		"--theme",
 		"--padding",
 		"--provider",
 		"--id",
@@ -14023,9 +15580,11 @@ function handleValidate(positional, flags) {
 }
 function handleRender(positional, flags) {
 	const inputPath = positional[0];
-	if (!inputPath) fail("Usage: infrasketch render <input.json|input.svg|input.png|-> [-o <output.svg|->] [--bg white|transparent] [--padding <px>] [--strict] [--no-fonts] [--no-metadata] [--fix]");
+	if (!inputPath) fail("Usage: infrasketch render <input.json|input.svg|input.png|-> [-o <output.svg|->] [--bg white|transparent] [--theme light|dark] [--padding <px>] [--strict] [--no-fonts] [--no-metadata] [--fix]");
 	const bgArg = (getStringFlag(flags, "--bg") ?? "white").toLowerCase();
 	if (bgArg !== "white" && bgArg !== "transparent") fail(`Invalid --bg "${bgArg}". Expected "white" or "transparent".`);
+	const themeArg = (getStringFlag(flags, "--theme") ?? "light").toLowerCase();
+	if (themeArg !== "light" && themeArg !== "dark") fail(`Invalid --theme "${themeArg}". Expected "light" or "dark".`);
 	const padArg = getStringFlag(flags, "--padding");
 	const padding = padArg !== void 0 ? Number(padArg) : 32;
 	if (!Number.isFinite(padding) || padding < 0) fail(`Invalid --padding "${String(padArg)}". Expected a non-negative number.`);
@@ -14055,6 +15614,7 @@ function handleRender(positional, flags) {
 	} : loadEmbeddedFontCss();
 	const built = buildDiagramSvgString(result.normalizedDoc, {
 		background: bgArg,
+		theme: themeArg,
 		padding,
 		selectionOnly: false,
 		embedDocument
@@ -14073,6 +15633,7 @@ function handleRender(positional, flags) {
 		width: built.width,
 		height: built.height,
 		background: bgArg,
+		theme: themeArg,
 		padding,
 		fontsEmbedded: fontInfo.embedded,
 		summary: result.summary,
@@ -14247,9 +15808,9 @@ function handleLayout(positional, flags) {
 }
 function handleImport(positional, flags) {
 	const inputPath = positional[0];
-	if (!inputPath) fail("Usage: infrasketch import <compose.yml|k8s.yaml|-> [--format auto|compose|k8s] [--direction LR|TB] [--title \"...\"] [-o <output.json|->]");
+	if (!inputPath) fail("Usage: infrasketch import <compose.yml|k8s.yaml|main.tf|-> [--format auto|compose|k8s|terraform] [--direction LR|TB] [--title \"...\"] [-o <output.json|->]");
 	const formatArg = (getStringFlag(flags, "--format") ?? "auto").toLowerCase();
-	if (formatArg !== "auto" && formatArg !== "compose" && formatArg !== "k8s") fail(`Invalid --format "${formatArg}". Expected "auto", "compose", or "k8s".`);
+	if (formatArg !== "auto" && formatArg !== "compose" && formatArg !== "k8s" && formatArg !== "terraform") fail(`Invalid --format "${formatArg}". Expected "auto", "compose", "k8s", or "terraform".`);
 	const direction = parseDirectionFlag(flags);
 	const title = getStringFlag(flags, "--title");
 	const outPath = getStringFlag(flags, "-o", "--out", "--output");
@@ -14288,7 +15849,7 @@ Usage:
   infrasketch <command> [options]
 
 Commands:
-  catalog [--provider all|generic|aws|gcp|azure|k8s] [--json]
+  catalog [--provider all|generic|aws|gcp|azure|k8s|cloudflare] [--json]
       List available container kinds, ${CATALOG_COMPONENTS.length} component IDs, themes, icons, and default sizes.
 
   templates [--id <template-id>] [-o <output.infrasketch.json>] [--json]
@@ -14297,13 +15858,13 @@ Commands:
   layout <input.json|input.svg|input.png|-> [-o <output.json|->] [--mode full|stacks] [--direction LR|TB] [--preserve-anchors]
       Run full container-aware DAG auto-layout, or --mode stacks to re-pack only vstack/hstack/grid containers.
 
-  import <compose.yml|k8s.yaml|-> [--format auto|compose|k8s] [--direction LR|TB] [--title "..."] [-o <output.json|->]
-      Convert Docker Compose or multi-document Kubernetes YAML into a laid-out .infrasketch.json.
+  import <compose.yml|k8s.yaml|main.tf|-> [--format auto|compose|k8s|terraform] [--direction LR|TB] [--title "..."] [-o <output.json|->]
+      Convert Docker Compose, multi-document Kubernetes YAML, or Terraform HCL (.tf) into a laid-out .infrasketch.json.
 
   validate <input.json|input.svg|input.png|-> [--strict] [--fix] [-o <output.json>]
       Validate schema, catalog references, containment, header pill clearance, and node/group overlaps.
 
-  render <input.json|input.svg|input.png|-> [-o <output.svg|->] [--bg white|transparent] [--padding 32] [--strict] [--no-fonts] [--no-metadata] [--fix]
+  render <input.json|input.svg|input.png|-> [-o <output.svg|->] [--bg white|transparent] [--theme light|dark] [--padding 32] [--strict] [--no-fonts] [--no-metadata] [--fix]
       Validate and render an InfraSketch diagram into a standalone RoughJS SVG file.
 
   inspect <input.json|input.svg|input.png|-> [--json]

@@ -41,6 +41,7 @@ function parseCliArgs(argv: string[]): ParsedArgs {
     '--out',
     '--output',
     '--bg',
+    '--theme',
     '--padding',
     '--provider',
     '--id',
@@ -354,13 +355,18 @@ function handleRender(positional: string[], flags: Record<string, string | boole
   const inputPath = positional[0];
   if (!inputPath) {
     fail(
-      'Usage: infrasketch render <input.json|input.svg|input.png|-> [-o <output.svg|->] [--bg white|transparent] [--padding <px>] [--strict] [--no-fonts] [--no-metadata] [--fix]'
+      'Usage: infrasketch render <input.json|input.svg|input.png|-> [-o <output.svg|->] [--bg white|transparent] [--theme light|dark] [--padding <px>] [--strict] [--no-fonts] [--no-metadata] [--fix]'
     );
   }
 
   const bgArg = (getStringFlag(flags, '--bg') ?? 'white').toLowerCase();
   if (bgArg !== 'white' && bgArg !== 'transparent') {
     fail(`Invalid --bg "${bgArg}". Expected "white" or "transparent".`);
+  }
+
+  const themeArg = (getStringFlag(flags, '--theme') ?? 'light').toLowerCase();
+  if (themeArg !== 'light' && themeArg !== 'dark') {
+    fail(`Invalid --theme "${themeArg}". Expected "light" or "dark".`);
   }
 
   const padArg = getStringFlag(flags, '--padding');
@@ -399,7 +405,7 @@ function handleRender(positional: string[], flags: Record<string, string | boole
   const fontInfo = noFonts ? { css: '', embedded: false } : loadEmbeddedFontCss();
   const built = buildDiagramSvgString(
     result.normalizedDoc,
-    { background: bgArg, padding, selectionOnly: false, embedDocument },
+    { background: bgArg, theme: themeArg, padding, selectionOnly: false, embedDocument },
     undefined,
     fontInfo.css
   );
@@ -422,6 +428,7 @@ function handleRender(positional: string[], flags: Record<string, string | boole
     width: built.width,
     height: built.height,
     background: bgArg,
+    theme: themeArg,
     padding,
     fontsEmbedded: fontInfo.embedded,
     summary: result.summary,
@@ -605,13 +612,18 @@ function handleImport(positional: string[], flags: Record<string, string | boole
   const inputPath = positional[0];
   if (!inputPath) {
     fail(
-      'Usage: infrasketch import <compose.yml|k8s.yaml|-> [--format auto|compose|k8s] [--direction LR|TB] [--title "..."] [-o <output.json|->]'
+      'Usage: infrasketch import <compose.yml|k8s.yaml|main.tf|-> [--format auto|compose|k8s|terraform] [--direction LR|TB] [--title "..."] [-o <output.json|->]'
     );
   }
 
   const formatArg = (getStringFlag(flags, '--format') ?? 'auto').toLowerCase();
-  if (formatArg !== 'auto' && formatArg !== 'compose' && formatArg !== 'k8s') {
-    fail(`Invalid --format "${formatArg}". Expected "auto", "compose", or "k8s".`);
+  if (
+    formatArg !== 'auto' &&
+    formatArg !== 'compose' &&
+    formatArg !== 'k8s' &&
+    formatArg !== 'terraform'
+  ) {
+    fail(`Invalid --format "${formatArg}". Expected "auto", "compose", "k8s", or "terraform".`);
   }
 
   const direction = parseDirectionFlag(flags);
@@ -661,7 +673,7 @@ Usage:
   infrasketch <command> [options]
 
 Commands:
-  catalog [--provider all|generic|aws|gcp|azure|k8s] [--json]
+  catalog [--provider all|generic|aws|gcp|azure|k8s|cloudflare] [--json]
       List available container kinds, ${CATALOG_COMPONENTS.length} component IDs, themes, icons, and default sizes.
 
   templates [--id <template-id>] [-o <output.infrasketch.json>] [--json]
@@ -670,13 +682,13 @@ Commands:
   layout <input.json|input.svg|input.png|-> [-o <output.json|->] [--mode full|stacks] [--direction LR|TB] [--preserve-anchors]
       Run full container-aware DAG auto-layout, or --mode stacks to re-pack only vstack/hstack/grid containers.
 
-  import <compose.yml|k8s.yaml|-> [--format auto|compose|k8s] [--direction LR|TB] [--title "..."] [-o <output.json|->]
-      Convert Docker Compose or multi-document Kubernetes YAML into a laid-out .infrasketch.json.
+  import <compose.yml|k8s.yaml|main.tf|-> [--format auto|compose|k8s|terraform] [--direction LR|TB] [--title "..."] [-o <output.json|->]
+      Convert Docker Compose, multi-document Kubernetes YAML, or Terraform HCL (.tf) into a laid-out .infrasketch.json.
 
   validate <input.json|input.svg|input.png|-> [--strict] [--fix] [-o <output.json>]
       Validate schema, catalog references, containment, header pill clearance, and node/group overlaps.
 
-  render <input.json|input.svg|input.png|-> [-o <output.svg|->] [--bg white|transparent] [--padding 32] [--strict] [--no-fonts] [--no-metadata] [--fix]
+  render <input.json|input.svg|input.png|-> [-o <output.svg|->] [--bg white|transparent] [--theme light|dark] [--padding 32] [--strict] [--no-fonts] [--no-metadata] [--fix]
       Validate and render an InfraSketch diagram into a standalone RoughJS SVG file.
 
   inspect <input.json|input.svg|input.png|-> [--json]

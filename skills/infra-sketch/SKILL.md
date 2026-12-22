@@ -1,6 +1,6 @@
 ---
 name: infra-sketch
-description: Create, edit, auto-layout, validate, import (Docker Compose / Kubernetes YAML), and render cloud & software infrastructure architecture diagrams in InfraSketch format (*.infrasketch.json) and standalone hand-drawn RoughJS SVGs (*.svg). Use when the user asks to generate an architecture diagram from a prompt or codebase (Docker Compose, Kubernetes, Terraform, cloud services), inspect or edit an existing .infrasketch.json / exported .svg / exported .png diagram, or export/render an InfraSketch diagram to SVG without a browser.
+description: Create, edit, auto-layout, validate, import (Docker Compose / Kubernetes YAML / Terraform HCL), and render cloud & software infrastructure architecture diagrams in InfraSketch format (*.infrasketch.json) and standalone hand-drawn RoughJS SVGs (*.svg). Use when the user asks to generate an architecture diagram from a prompt or codebase (Docker Compose, Kubernetes, Terraform, cloud services), inspect or edit an existing .infrasketch.json / exported .svg / exported .png diagram, or export/render an InfraSketch diagram to SVG (light or dark theme) without a browser.
 license: MIT
 ---
 
@@ -8,9 +8,9 @@ license: MIT
 
 Generate, import, edit, validate, and render Excalidraw-style, hand-drawn multi-cloud infrastructure diagrams (`*.infrasketch.json`, v2 schema) to standalone RoughJS vector `.svg` files using [scripts/infrasketch.mjs](./scripts/infrasketch.mjs).
 
-Both outputs work seamlessly with the InfraSketch web app (drag & drop `.json`, `.svg`, `.png`, or `.yml/.yaml` directly onto the canvas, or use **Import JSON** / **Import YAML**):
-- `*.infrasketch.json` — canonical editable v2 document for interactive editing, Layers reparenting, Stensil reuse, Dark Mode preview, and Retina PNG (`1x/2x/3x`) export.
-- `*.svg` — exact RoughJS sketch geometry rendered offline with zero browser dependencies, embedding the editable v2 JSON inside `<metadata id="infrasketch-document">` by default (exports always use the light theme palette; dark mode is editor-only).
+Both outputs work seamlessly with the InfraSketch web app (drag & drop `.json`, `.svg`, `.png`, `.yml/.yaml`, or `.tf/.hcl` directly onto the canvas, or use **Import File** / **Paste YAML / Terraform**):
+- `*.infrasketch.json` — canonical editable v2 document for interactive editing, Layers reparenting, Stensil reuse, Dark Mode preview & export, and Retina PNG (`1x/2x/3x`) / SVG export.
+- `*.svg` — exact RoughJS sketch geometry rendered offline with zero browser dependencies (supports `--theme light|dark`), embedding the editable v2 JSON inside `<metadata id="infrasketch-document">` by default.
 
 ---
 
@@ -19,14 +19,14 @@ Both outputs work seamlessly with the InfraSketch web app (drag & drop `.json`, 
 Run with Node.js (v18+). `<skill-dir>` is the directory containing this `SKILL.md`.
 
 ```bash
-# 1. Inspect 8 container kinds, 52 components, 26 icons, 7 themes (with border & default stack info)
-node <skill-dir>/scripts/infrasketch.mjs catalog [--provider all|generic|aws|gcp|azure|k8s] [--json]
+# 1. Inspect 8 container kinds, 68 components, 34 icons, 7 themes (with border & default stack info)
+node <skill-dir>/scripts/infrasketch.mjs catalog [--provider all|generic|aws|gcp|azure|k8s|cloudflare] [--json]
 
 # 2. List or export one of the 5 starter templates as a baseline
 node <skill-dir>/scripts/infrasketch.mjs templates [--id <template-id>] [-o starter.infrasketch.json] [--json]
 
-# 3. Import Docker Compose or multi-document Kubernetes YAML directly into a laid-out v2 JSON
-node <skill-dir>/scripts/infrasketch.mjs import <compose.yml|k8s.yaml|-> [--format auto|compose|k8s] [--direction LR|TB] [--title "..."] [-o diagram.infrasketch.json]
+# 3. Import Docker Compose, Kubernetes YAML, or Terraform HCL (.tf) directly into a laid-out v2 JSON
+node <skill-dir>/scripts/infrasketch.mjs import <compose.yml|k8s.yaml|main.tf|-> [--format auto|compose|k8s|terraform] [--direction LR|TB] [--title "..."] [-o diagram.infrasketch.json]
 
 # 4. Auto-layout a semantic-only or full diagram (--mode stacks re-packs only vstack/hstack/grid groups)
 node <skill-dir>/scripts/infrasketch.mjs layout <input.json|input.svg|input.png|-> [-o out.json] [--mode full|stacks] [--direction LR|TB] [--preserve-anchors]
@@ -37,8 +37,8 @@ node <skill-dir>/scripts/infrasketch.mjs inspect <input.json|input.svg|input.png
 # 6. Validate schema v2, catalog IDs, containment, header pill clearance, and overlaps
 node <skill-dir>/scripts/infrasketch.mjs validate <input.json|input.svg|input.png|-> [--strict] [--fix] [-o out.json]
 
-# 7. Validate and render directly to standalone RoughJS SVG (embeds editable v2 metadata by default)
-node <skill-dir>/scripts/infrasketch.mjs render <input.json|input.svg|input.png|-> [-o diagram.svg] [--bg white|transparent] [--padding 32] [--strict] [--no-fonts] [--no-metadata] [--fix]
+# 7. Validate and render directly to standalone RoughJS SVG (light or dark theme, embeds editable v2 metadata by default)
+node <skill-dir>/scripts/infrasketch.mjs render <input.json|input.svg|input.png|-> [-o diagram.svg] [--bg white|transparent] [--theme light|dark] [--padding 32] [--strict] [--no-fonts] [--no-metadata] [--fix]
 ```
 
 Notes:
@@ -67,14 +67,16 @@ node <skill-dir>/scripts/infrasketch.mjs layout semantic.json --direction LR | \
 
 See [references/patterns.md](./references/patterns.md) for copy-ready semantic JSON recipes (4-level K8s pod-box stack, multi-AZ HA VPC with `grid`, collapsed executive overview).
 
-### Path B — From Docker Compose or Kubernetes YAML
+### Path B — From Docker Compose, Kubernetes YAML, or Terraform HCL (`.tf`)
 Use the built-in importer first; it already produces a strict-clean v2 diagram:
 ```bash
 node <skill-dir>/scripts/infrasketch.mjs import k8s.yaml --direction LR --title "Production K8s" -o arch.infrasketch.json
+node <skill-dir>/scripts/infrasketch.mjs import main.tf --format terraform --direction LR -o aws.infrasketch.json
 node <skill-dir>/scripts/infrasketch.mjs render arch.infrasketch.json -o arch.svg --strict
 ```
 - **Compose importer** classifies databases, NoSQL, caches, queues, proxies/LBs, and object storage, maps `networks` (`internal: true` → `subnet-private`, else `vpc`), creates named volume nodes, wires `depends_on`/`links`, and adds an external `Client / Web` for exposed ports.
 - **K8s importer** supports multi-document YAML and `kind: List`; creates `k8s-namespace` groups; converts `Ingress`, `Service`, `Deployment`, `StatefulSet`, `DaemonSet`, `ReplicaSet`, `Pod`, `Job`, `CronJob`, `HPA`, `ConfigMap`, `Secret`, and `PVC`; **wraps multi-container Pods (incl. `initContainers`) into stacked `k8s-pod-box` groups** with `layout: "vstack"` and `stackCount: replicas`; and wires selectors, routes, `scaleTargetRef`, mounts, `envFrom`, and `env.valueFrom`.
+- **Terraform HCL importer** parses `resource`, `data`, `module`, `provider`, and `variable` blocks for **AWS, GCP, Azure, and Cloudflare**; maps VPCs, subnets, and resource groups into nested containers; resolves transitive containment & edges through glue resources (`aws_db_subnet_group`, `aws_lb_listener`/`target_group`, `aws_apigatewayv2_integration`, `aws_lambda_event_source_mapping`, `azurerm_network_interface`); maps numeric `count`/`desired_count` to `stackCount`; and attaches an external `Client / Web` entrypoint.
 - To enrich an imported diagram (e.g., add `animated: true`, external managed DBs, or sticky notes), inspect it, edit the JSON, then re-run `layout` (if adding top-level elements) and `render --strict`.
 
 ### Path C — Edit an existing `.infrasketch.json`, `.svg`, or `.png`
@@ -90,7 +92,7 @@ node <skill-dir>/scripts/infrasketch.mjs render arch.infrasketch.json -o arch.sv
 
 ## Smart Modeling & Schema Rules (v2)
 
-Consult [references/catalog.md](./references/catalog.md) (or `catalog --json`) for all **8 group kinds**, **52 component types**, **26 icon keys**, **7 themes**, and **5 starter templates**.
+Consult [references/catalog.md](./references/catalog.md) (or `catalog --json`) for all **8 group kinds**, **68 component types**, **34 icon keys**, **7 themes**, and **5 starter templates**.
 
 ### High-Impact v2 Features (Use Intentionally)
 - **8 Container Kinds (`groups[].kind`)**:

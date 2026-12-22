@@ -1488,7 +1488,12 @@ export class EditorStore {
   ): { ok: true; warnings: string[] } | { ok: false; error: string } => {
     const res = importIacYaml(yamlText, { format, direction, title });
     if (!res.ok) return { ok: false, error: res.error };
-    const fmtLabel = res.detectedFormat === 'k8s' ? 'Kubernetes YAML' : 'Docker Compose';
+    const fmtLabel =
+      res.detectedFormat === 'k8s'
+        ? 'Kubernetes YAML'
+        : res.detectedFormat === 'terraform'
+          ? 'Terraform HCL'
+          : 'Docker Compose';
     const warnSuffix =
       res.warnings.length > 0 ? ` (${res.warnings.length} peringatan)` : '';
     void this.openNewDiagramRecord(

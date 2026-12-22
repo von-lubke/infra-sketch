@@ -1,4 +1,4 @@
-import { COLOR_THEMES, DEFAULT_NODE_WIDTH, GROUP_STYLE_MAP, ICON_PATHS } from '../data/catalog';
+import { COLOR_THEMES, DEFAULT_NODE_WIDTH, GROUP_STYLE_MAP, ICON_PATHS, getColorTheme } from '../data/catalog';
 import type {
   AnchorSide,
   ArrowHeadMode,
@@ -40,7 +40,7 @@ import {
 export { VALID_GROUP_LAYOUTS };
 
 export const VALID_THEMES = new Set<ColorTheme>(['slate', 'indigo', 'emerald', 'amber', 'rose', 'sky', 'violet']);
-export const VALID_PROVIDERS = new Set<Provider>(['generic', 'aws', 'gcp', 'azure', 'k8s']);
+export const VALID_PROVIDERS = new Set<Provider>(['generic', 'aws', 'gcp', 'azure', 'k8s', 'cloudflare']);
 export const VALID_ANCHORS = new Set<AnchorSide>(['top', 'right', 'bottom', 'left']);
 export const VALID_GROUP_KINDS = new Set<GroupKind>([
   'vpc',
@@ -392,7 +392,7 @@ export function getExportElements(doc: DiagramDocument, selection?: Selection, s
 
 export function buildDiagramSvgString(
   doc: DiagramDocument,
-  options: Pick<ExportOptions, 'background' | 'padding' | 'selectionOnly' | 'embedDocument'>,
+  options: Pick<ExportOptions, 'background' | 'padding' | 'selectionOnly' | 'embedDocument' | 'theme'>,
   selection?: Selection,
   embeddedFontCss = ''
 ): { svg: string; width: number; height: number } | null {
@@ -400,6 +400,10 @@ export function buildDiagramSvgString(
   const bounds = computeDiagramBounds(filteredDoc);
   if (!bounds) return null;
 
+  const exportTheme = options.theme === 'dark' ? 'dark' : 'light';
+  const isDark = exportTheme === 'dark';
+  const surfaceBg = isDark ? '#1e2636' : '#ffffff';
+  const mutedText = isDark ? '#e2e8f0' : '#64748b';
   const padding = options.padding;
   const width = Math.ceil(bounds.width + padding * 2);
   const height = Math.ceil(bounds.height + padding * 2);
@@ -491,7 +495,7 @@ export function buildDiagramSvgString(
   }
 
   if (options.background === 'white') {
-    parts.push(`<rect x="0" y="0" width="${width}" height="${height}" fill="#ffffff"/>`);
+    parts.push(`<rect x="0" y="0" width="${width}" height="${height}" fill="${isDark ? '#131924' : '#ffffff'}"/>`);
   }
 
   parts.push(`<g transform="translate(${offsetX}, ${offsetY})">`);
@@ -501,7 +505,8 @@ export function buildDiagramSvgString(
   // Layer 1: Groups
   for (const group of visible.visibleGroups) {
     const box = visible.effectiveGroupBoxes.get(group.id) ?? group;
-    const theme = COLOR_THEMES[group.colorTheme] ?? COLOR_THEMES.indigo;
+    const lightTheme = COLOR_THEMES[group.colorTheme] ?? COLOR_THEMES.indigo;
+    const theme = getColorTheme(group.colorTheme, exportTheme);
     const styleMeta = GROUP_STYLE_MAP[group.kind] ?? GROUP_STYLE_MAP.vpc;
     const paths = generateGroupSketchPaths(
       box.width,
@@ -527,7 +532,7 @@ export function buildDiagramSvgString(
     }
 
     parts.push(
-      `<rect x="${header.x}" y="${header.y}" width="${header.width}" height="${header.height}" rx="7" fill="#ffffff" fill-opacity="0.92" stroke="${theme.groupStroke}" stroke-opacity="0.35" stroke-width="1"/>`
+      `<rect x="${header.x}" y="${header.y}" width="${header.width}" height="${header.height}" rx="7" fill="${surfaceBg}" fill-opacity="${isDark ? '0.94' : '0.92'}" stroke="${theme.groupStroke}" stroke-opacity="${isDark ? '0.78' : '0.35'}" stroke-width="1"/>`
     );
     parts.push(
       `<g transform="translate(${header.x + GROUP_HEADER_LAYOUT.paddingX}, ${header.y + (header.height - header.iconSize) / 2}) scale(${header.iconSize / 24})" fill="none" stroke="${theme.stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">`
@@ -538,7 +543,7 @@ export function buildDiagramSvgString(
     parts.push('</g>');
 
     const metaPart = group.meta
-      ? `<tspan dx="6" fill="#64748b" font-size="10.5" font-weight="400" font-family="'JetBrains Mono', monospace">· ${escapeXml(group.meta)}</tspan>`
+      ? `<tspan dx="6" fill="${mutedText}" font-size="10.5" font-weight="400" font-family="'JetBrains Mono', monospace">· ${escapeXml(group.meta)}</tspan>`
       : '';
     parts.push(
       `<clipPath id="${headerClipId}"><rect x="${header.textX}" y="${header.y}" width="${header.clipWidth}" height="${header.height}"/></clipPath>`
@@ -552,14 +557,14 @@ export function buildDiagramSvgString(
     if (group.collapsed) {
       const summaryLabel = visible.groupSummaries.get(group.id)?.label ?? 'Container kosong';
       parts.push(
-        `<text x="14" y="${Math.min(box.height - 14, 48)}" dominant-baseline="middle" fill="#64748b" font-size="10.5" font-family="'JetBrains Mono', monospace">${escapeXml(summaryLabel)}</text>`
+        `<text x="14" y="${Math.min(box.height - 14, 48)}" dominant-baseline="middle" fill="${mutedText}" font-size="10.5" font-family="'JetBrains Mono', monospace">${escapeXml(summaryLabel)}</text>`
       );
     }
 
     if (badge) {
       parts.push(`<g transform="translate(${badge.x}, ${badge.y})">`);
       parts.push(
-        `<rect x="0" y="0" width="${badge.width}" height="${badge.height}" rx="10" fill="${theme.stroke}" stroke="#ffffff" stroke-width="1.5"/>`
+        `<rect x="0" y="0" width="${badge.width}" height="${badge.height}" rx="10" fill="${lightTheme.stroke}" stroke="${surfaceBg}" stroke-width="1.5"/>`
       );
       parts.push(
         `<text x="${badge.width / 2}" y="${badge.height / 2 + 0.5}" text-anchor="middle" dominant-baseline="middle" fill="#ffffff" font-size="11" font-weight="700" font-family="'JetBrains Mono', monospace">${escapeXml(badge.label)}</text>`
@@ -573,7 +578,7 @@ export function buildDiagramSvgString(
   for (const item of visible.visibleEdges) {
     const { edge, sourceBox: src, targetBox: tgt } = item;
     const geom = computeEdgeGeometry(edge, src, tgt);
-    const theme = COLOR_THEMES[edge.colorTheme] ?? COLOR_THEMES.slate;
+    const theme = getColorTheme(edge.colorTheme, exportTheme);
     const paths = generateEdgeSketchPaths(
       geom,
       theme.stroke,
@@ -593,8 +598,8 @@ export function buildDiagramSvgString(
       const labelWidth = Math.max(46, labelText.length * 7.6 + 16);
       parts.push(
         `<g transform="translate(${geom.midpoint.x}, ${geom.midpoint.y})">` +
-          `<rect x="${-labelWidth / 2}" y="-11" width="${labelWidth}" height="22" rx="5" fill="#ffffff" fill-opacity="0.94" stroke="#e2e8f0" stroke-width="0.8"/>` +
-          `<text x="0" y="1" text-anchor="middle" dominant-baseline="middle" fill="#1e293b" font-size="12.5" font-family="'Architects Daughter', cursive, sans-serif">${escapeXml(labelText)}</text>` +
+          `<rect x="${-labelWidth / 2}" y="-11" width="${labelWidth}" height="22" rx="5" fill="${surfaceBg}" fill-opacity="${isDark ? '0.96' : '0.94'}" stroke="${isDark ? '#64748b' : '#e2e8f0'}" stroke-width="0.8"/>` +
+          `<text x="0" y="1" text-anchor="middle" dominant-baseline="middle" fill="${isDark ? '#ffffff' : '#1e293b'}" font-size="12.5" font-family="'Architects Daughter', cursive, sans-serif">${escapeXml(labelText)}</text>` +
           `</g>`
       );
     }
@@ -609,7 +614,8 @@ export function buildDiagramSvgString(
 
   // Layer 3: Nodes
   for (const node of visible.visibleNodes) {
-    const theme = COLOR_THEMES[node.colorTheme] ?? COLOR_THEMES.slate;
+    const lightTheme = COLOR_THEMES[node.colorTheme] ?? COLOR_THEMES.slate;
+    const theme = getColorTheme(node.colorTheme, exportTheme);
     const paths = generateNodeSketchPaths(
       node.width,
       node.height,
@@ -643,18 +649,18 @@ export function buildDiagramSvgString(
     parts.push(`<clipPath id="${clipId}"><rect x="${textX}" y="6" width="${Math.max(20, node.width - textX - 10)}" height="${node.height - 12}"/></clipPath>`);
     parts.push(`<g clip-path="url(#${clipId})">`);
     parts.push(
-      `<text x="${textX}" y="${node.sublabel ? node.height / 2 - 7 : node.height / 2 + 1}" dominant-baseline="middle" fill="#0f172a" font-size="13" font-weight="600" font-family="'Architects Daughter', cursive, sans-serif">${escapeXml(node.label)}</text>`
+      `<text x="${textX}" y="${node.sublabel ? node.height / 2 - 7 : node.height / 2 + 1}" dominant-baseline="middle" fill="${isDark ? '#ffffff' : '#0f172a'}" font-size="13" font-weight="600" font-family="'Architects Daughter', cursive, sans-serif">${escapeXml(node.label)}</text>`
     );
     if (node.sublabel) {
       parts.push(
-        `<text x="${textX}" y="${node.height / 2 + 13}" dominant-baseline="middle" fill="#64748b" font-size="10.5" font-family="'JetBrains Mono', monospace">${escapeXml(node.sublabel)}</text>`
+        `<text x="${textX}" y="${node.height / 2 + 13}" dominant-baseline="middle" fill="${mutedText}" font-size="10.5" font-family="'JetBrains Mono', monospace">${escapeXml(node.sublabel)}</text>`
       );
     }
     parts.push('</g>');
     if (badge) {
       parts.push(`<g transform="translate(${badge.x}, ${badge.y})">`);
       parts.push(
-        `<rect x="0" y="0" width="${badge.width}" height="${badge.height}" rx="10" fill="${theme.stroke}" stroke="#ffffff" stroke-width="1.5"/>`
+        `<rect x="0" y="0" width="${badge.width}" height="${badge.height}" rx="10" fill="${lightTheme.stroke}" stroke="${surfaceBg}" stroke-width="1.5"/>`
       );
       parts.push(
         `<text x="${badge.width / 2}" y="${badge.height / 2 + 0.5}" text-anchor="middle" dominant-baseline="middle" fill="#ffffff" font-size="11" font-weight="700" font-family="'JetBrains Mono', monospace">${escapeXml(badge.label)}</text>`
@@ -666,7 +672,7 @@ export function buildDiagramSvgString(
 
   // Layer 4: Texts / Sticky Notes
   for (const item of visible.visibleTexts) {
-    const theme = COLOR_THEMES[item.colorTheme] ?? COLOR_THEMES.amber;
+    const theme = getColorTheme(item.colorTheme, exportTheme);
     const textClipId = `svg-txt-clip-${escapeXml(item.id)}`;
     parts.push(`<g transform="translate(${item.x}, ${item.y})">`);
     if (item.variant === 'note') {
@@ -679,7 +685,7 @@ export function buildDiagramSvgString(
     }
     const padX = item.variant === 'note' ? 12 : 4;
     const padY = item.variant === 'note' ? 10 : 4;
-    const textColor = item.variant === 'note' ? '#0f172a' : theme.stroke;
+    const textColor = item.variant === 'note' ? (isDark ? '#fef3c7' : '#0f172a') : theme.stroke;
     const lines = wrapSketchTextLines(item.text, Math.max(24, item.width - padX * 2));
     parts.push(
       `<clipPath id="${textClipId}"><rect x="4" y="4" width="${Math.max(20, item.width - 8)}" height="${Math.max(20, item.height - 8)}"/></clipPath>`

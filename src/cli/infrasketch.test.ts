@@ -274,5 +274,36 @@ describe('infrasketch CLI bundle', () => {
     expect(catalogText).toContain('k8s-pod-box [k8s]');
     expect(catalogText).toContain('border=solid');
     expect(catalogText).toContain('stack=3');
+
+    // 5. Cloudflare catalog, Terraform HCL import, and dark mode SVG render
+    const cfCatalog = execFileSync('node', [CLI_PATH, 'catalog', '--provider', 'cloudflare'], {
+      encoding: 'utf8',
+    });
+    expect(cfCatalog).toContain('cf-workers [cloudflare]');
+
+    const tfPath = join(dir, 'main.tf');
+    const tfJsonPath = join(dir, 'tf.infrasketch.json');
+    const tfDarkSvgPath = join(dir, 'tf-dark.svg');
+    writeFileSync(
+      tfPath,
+      `resource "aws_vpc" "main" {\n  cidr_block = "10.0.0.0/16"\n}\nresource "aws_subnet" "pub" {\n  vpc_id = aws_vpc.main.id\n  cidr_block = "10.0.1.0/24"\n  map_public_ip_on_launch = true\n}\nresource "aws_instance" "web" {\n  subnet_id = aws_subnet.pub.id\n  instance_type = "t3.small"\n}\n`,
+      'utf8'
+    );
+    const tfImportOut = execFileSync('node', [CLI_PATH, 'import', tfPath, '-o', tfJsonPath], {
+      encoding: 'utf8',
+    });
+    const tfImportRes = JSON.parse(tfImportOut) as { ok: boolean; detectedFormat: string };
+    expect(tfImportRes.ok).toBe(true);
+    expect(tfImportRes.detectedFormat).toBe('terraform');
+
+    const darkRenderOut = execFileSync(
+      'node',
+      [CLI_PATH, 'render', tfJsonPath, '-o', tfDarkSvgPath, '--theme', 'dark', '--no-fonts', '--strict'],
+      { encoding: 'utf8' }
+    );
+    const darkRenderRes = JSON.parse(darkRenderOut) as { ok: boolean; theme: string };
+    expect(darkRenderRes.ok).toBe(true);
+    expect(darkRenderRes.theme).toBe('dark');
+    expect(readFileSync(tfDarkSvgPath, 'utf8')).toContain('fill="#131924"');
   });
 });

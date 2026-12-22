@@ -36,7 +36,7 @@ describe('CatalogSidebar', () => {
       },
     });
 
-  it('renders all 6 provider tabs in a single horizontally scrollable row', () => {
+  it('renders all 7 provider tabs in a single horizontally scrollable row', () => {
     const { container } = renderSidebar();
 
     const tablist = container.querySelector('[role="tablist"]') as HTMLElement | null;
@@ -54,6 +54,7 @@ describe('CatalogSidebar', () => {
       'GCP',
       'Azure',
       'K8s',
+      'Cloudflare',
     ]);
     for (const tab of tabs) {
       expect(tab.className).toContain('shrink-0');
@@ -162,8 +163,8 @@ describe('CatalogSidebar', () => {
     });
 
     const buttons = Array.from(container.querySelectorAll('button'));
-    // Expand button + 10 generic components + Sticky Note + Teks Bebas = 13 buttons
-    expect(buttons).toHaveLength(13);
+    // Expand button + 21 generic components + Sticky Note + Teks Bebas = 24 buttons
+    expect(buttons).toHaveLength(24);
 
     const clientBtn = container.querySelector(
       'button[aria-label="Client / Web"]'

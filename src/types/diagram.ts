@@ -1,4 +1,4 @@
-export type Provider = 'generic' | 'aws' | 'gcp' | 'azure' | 'k8s';
+export type Provider = 'generic' | 'aws' | 'gcp' | 'azure' | 'k8s' | 'cloudflare';
 
 export type ColorTheme = 'slate' | 'indigo' | 'emerald' | 'amber' | 'rose' | 'sky' | 'violet';
 
@@ -40,7 +40,7 @@ export interface CatalogComponent {
   label: string;
   defaultSublabel: string;
   provider: Provider;
-  category: 'compute' | 'network' | 'storage' | 'data' | 'security';
+  category: 'compute' | 'network' | 'storage' | 'data' | 'security' | 'ai' | 'observability' | 'devops';
   colorTheme: ColorTheme;
   iconKey: string;
   defaultStackCount?: number;
@@ -167,6 +167,7 @@ export interface CopiedStyle {
 export interface ExportOptions {
   format: 'png' | 'svg';
   background: 'white' | 'transparent';
+  theme?: 'light' | 'dark';
   scale: 1 | 2 | 3;
   padding: number;
   selectionOnly: boolean;

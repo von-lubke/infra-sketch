@@ -1,5 +1,5 @@
 import rough from 'roughjs';
-import { COLOR_THEMES, GROUP_STYLE_MAP, ICON_PATHS } from '../data/catalog';
+import { COLOR_THEMES, GROUP_STYLE_MAP, ICON_PATHS, getColorTheme } from '../data/catalog';
 import type { DiagramDocument, ExportOptions, Selection } from '../types/diagram';
 import {
   buildDiagramSvgString,
@@ -88,14 +88,15 @@ function drawCanvasStackBadge(
   boxX: number,
   boxY: number,
   boxWidth: number,
-  strokeColor: string,
+  fillColor: string,
+  borderColor: string,
   stackCount?: number
 ): void {
   const badge = getStackBadgeLayout(boxWidth, stackCount);
   if (!badge) return;
   ctx.save();
-  ctx.fillStyle = strokeColor;
-  ctx.strokeStyle = '#ffffff';
+  ctx.fillStyle = fillColor;
+  ctx.strokeStyle = borderColor;
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.roundRect(boxX + badge.x, boxY + badge.y, badge.width, badge.height, 10);
@@ -115,7 +116,7 @@ function drawCanvasStackBadge(
  */
 export async function renderDiagramToCanvas(
   doc: DiagramDocument,
-  options: Pick<ExportOptions, 'background' | 'scale' | 'padding' | 'selectionOnly'>,
+  options: Pick<ExportOptions, 'background' | 'scale' | 'padding' | 'selectionOnly' | 'theme'>,
   selection?: Selection
 ): Promise<{ canvas: HTMLCanvasElement; width: number; height: number } | null> {
   const filteredDoc = getExportElements(doc, selection, options.selectionOnly);
@@ -125,6 +126,11 @@ export async function renderDiagramToCanvas(
   if (document.fonts && document.fonts.ready) {
     await document.fonts.ready;
   }
+
+  const exportTheme = options.theme === 'dark' ? 'dark' : 'light';
+  const isDark = exportTheme === 'dark';
+  const surfaceBg = isDark ? '#1e2636' : '#ffffff';
+  const mutedText = isDark ? '#e2e8f0' : '#64748b';
 
   const padding = options.padding;
   const logicalWidth = Math.ceil(bounds.width + padding * 2);
@@ -143,7 +149,7 @@ export async function renderDiagramToCanvas(
   ctx.scale(options.scale, options.scale);
 
   if (options.background === 'white') {
-    ctx.fillStyle = '#ffffff';
+    ctx.fillStyle = isDark ? '#131924' : '#ffffff';
     ctx.fillRect(0, 0, logicalWidth, logicalHeight);
   } else {
     ctx.clearRect(0, 0, logicalWidth, logicalHeight);
@@ -158,7 +164,8 @@ export async function renderDiagramToCanvas(
   // Layer 1: VPC / Subnet / Cluster / K8s Groups
   for (const group of visible.visibleGroups) {
     const box = visible.effectiveGroupBoxes.get(group.id) ?? group;
-    const theme = COLOR_THEMES[group.colorTheme] ?? COLOR_THEMES.indigo;
+    const lightTheme = COLOR_THEMES[group.colorTheme] ?? COLOR_THEMES.indigo;
+    const theme = getColorTheme(group.colorTheme, exportTheme);
     const styleMeta = GROUP_STYLE_MAP[group.kind] ?? GROUP_STYLE_MAP.vpc;
     const dash = styleMeta.dashed ? (styleMeta.strokeDash ?? [8, 6]) : undefined;
     const offsets = getStackLayerOffsets(group.stackCount);
@@ -219,14 +226,14 @@ export async function renderDiagramToCanvas(
     const pillW = Math.min(maxPillW, Math.max(76, textStartOffset + labelW + metaW + 10));
 
     ctx.save();
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+    ctx.fillStyle = isDark ? 'rgba(30, 38, 54, 0.94)' : 'rgba(255, 255, 255, 0.92)';
     ctx.strokeStyle = theme.groupStroke;
     ctx.globalAlpha = 1;
     ctx.beginPath();
     ctx.roundRect(hx, hy, pillW, hHeight, 7);
     ctx.fill();
     ctx.save();
-    ctx.globalAlpha = 0.35;
+    ctx.globalAlpha = isDark ? 0.78 : 0.35;
     ctx.lineWidth = 1;
     ctx.stroke();
     ctx.restore();
@@ -260,7 +267,7 @@ export async function renderDiagramToCanvas(
 
     if (group.meta) {
       ctx.font = '400 10.5px "JetBrains Mono", monospace';
-      ctx.fillStyle = '#64748b';
+      ctx.fillStyle = mutedText;
       ctx.fillText(`· ${group.meta}`, textX + labelW + 6, hy + hHeight / 2 + 0.5);
     }
     ctx.restore();
@@ -269,21 +276,21 @@ export async function renderDiagramToCanvas(
       const summaryLabel = visible.groupSummaries.get(group.id)?.label ?? 'Container kosong';
       ctx.save();
       ctx.font = '400 10.5px "JetBrains Mono", monospace';
-      ctx.fillStyle = '#64748b';
+      ctx.fillStyle = mutedText;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
       drawTruncatedText(ctx, summaryLabel, box.x + 14, box.y + Math.min(box.height - 14, 48), box.width - 28);
       ctx.restore();
     }
 
-    drawCanvasStackBadge(ctx, box.x, box.y, box.width, theme.stroke, group.stackCount);
+    drawCanvasStackBadge(ctx, box.x, box.y, box.width, lightTheme.stroke, surfaceBg, group.stackCount);
   }
 
   // Layer 2: Labeled Connector Edges
   for (const item of visible.visibleEdges) {
     const { edge, sourceBox: src, targetBox: tgt } = item;
     const geom = computeEdgeGeometry(edge, src, tgt);
-    const theme = COLOR_THEMES[edge.colorTheme] ?? COLOR_THEMES.slate;
+    const theme = getColorTheme(edge.colorTheme, exportTheme);
     const dash = edge.lineStyle === 'dashed' ? [7, 5] : undefined;
 
     rc.path(geom.svgPath, {
@@ -324,14 +331,18 @@ export async function renderDiagramToCanvas(
       const boxH = 22;
 
       ctx.save();
-      ctx.fillStyle = options.background === 'white' ? '#ffffff' : 'rgba(255, 255, 255, 0.94)';
-      ctx.strokeStyle = '#e2e8f0';
+      ctx.fillStyle = isDark
+        ? 'rgba(30, 38, 54, 0.96)'
+        : options.background === 'white'
+          ? '#ffffff'
+          : 'rgba(255, 255, 255, 0.94)';
+      ctx.strokeStyle = isDark ? '#64748b' : '#e2e8f0';
       ctx.lineWidth = 0.8;
       ctx.beginPath();
       ctx.roundRect(geom.midpoint.x - boxW / 2, geom.midpoint.y - boxH / 2, boxW, boxH, 5);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#1e293b';
+      ctx.fillStyle = isDark ? '#ffffff' : '#1e293b';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(edge.label, geom.midpoint.x, geom.midpoint.y + 1);
@@ -341,7 +352,8 @@ export async function renderDiagramToCanvas(
 
   // Layer 3: Cloud Service Nodes
   for (const node of visible.visibleNodes) {
-    const theme = COLOR_THEMES[node.colorTheme] ?? COLOR_THEMES.slate;
+    const lightTheme = COLOR_THEMES[node.colorTheme] ?? COLOR_THEMES.slate;
+    const theme = getColorTheme(node.colorTheme, exportTheme);
     const offsets = getStackLayerOffsets(node.stackCount);
 
     offsets.forEach((offset, idx) => {
@@ -403,22 +415,22 @@ export async function renderDiagramToCanvas(
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.font = '600 13px "Architects Daughter", cursive, sans-serif';
-    ctx.fillStyle = '#0f172a';
+    ctx.fillStyle = isDark ? '#ffffff' : '#0f172a';
     const labelY = node.sublabel ? node.y + node.height / 2 - 8 : node.y + node.height / 2;
     drawTruncatedText(ctx, node.label, textX, labelY, maxTextW);
 
     if (node.sublabel) {
       ctx.font = '400 10.5px "JetBrains Mono", monospace';
-      ctx.fillStyle = '#64748b';
+      ctx.fillStyle = mutedText;
       drawTruncatedText(ctx, node.sublabel, textX, node.y + node.height / 2 + 12, maxTextW);
     }
 
-    drawCanvasStackBadge(ctx, node.x, node.y, node.width, theme.stroke, node.stackCount);
+    drawCanvasStackBadge(ctx, node.x, node.y, node.width, lightTheme.stroke, surfaceBg, node.stackCount);
   }
 
   // Layer 4: Sticky Notes & Free Text Annotations
   for (const item of visible.visibleTexts) {
-    const theme = COLOR_THEMES[item.colorTheme] ?? COLOR_THEMES.amber;
+    const theme = getColorTheme(item.colorTheme, exportTheme);
     if (item.variant === 'note') {
       const rectPath = buildRoundedRectPath(item.x, item.y, item.width, item.height, 8);
       rc.path(rectPath, {
@@ -437,7 +449,7 @@ export async function renderDiagramToCanvas(
     ctx.rect(item.x + 4, item.y + 4, Math.max(20, item.width - 8), Math.max(20, item.height - 8));
     ctx.clip();
     ctx.font = '400 13px "Architects Daughter", cursive, sans-serif';
-    ctx.fillStyle = item.variant === 'note' ? '#0f172a' : theme.stroke;
+    ctx.fillStyle = item.variant === 'note' ? (isDark ? '#fef3c7' : '#0f172a') : theme.stroke;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
     const padX = item.variant === 'note' ? 12 : 4;
@@ -457,6 +469,28 @@ export async function renderDiagramToCanvas(
   return { canvas, width: logicalWidth, height: logicalHeight };
 }
 
+export async function attachDiagramMetadataToPngBlob(
+  blob: Blob,
+  doc: DiagramDocument,
+  options: Pick<ExportOptions, 'selectionOnly' | 'embedDocument'>,
+  selection?: Selection
+): Promise<Blob> {
+  if (options.embedDocument === false) return blob;
+  try {
+    const exportDoc: DiagramDocument = {
+      ...getExportElements(doc, selection, options.selectionOnly),
+      version: 2,
+      updatedAt: new Date().toISOString(),
+    };
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const patched = embedJsonInPng(bytes, JSON.stringify(exportDoc));
+    return new Blob([new Uint8Array(patched)], { type: 'image/png' });
+  } catch {
+    // Fall back to plain PNG if metadata embedding fails
+    return blob;
+  }
+}
+
 export async function downloadDiagramAsPng(
   doc: DiagramDocument,
   options: ExportOptions,
@@ -472,21 +506,7 @@ export async function downloadDiagramAsPng(
         return;
       }
 
-      let finalBlob = blob;
-      if (options.embedDocument !== false) {
-        try {
-          const exportDoc: DiagramDocument = {
-            ...getExportElements(doc, selection, options.selectionOnly),
-            version: 2,
-            updatedAt: new Date().toISOString(),
-          };
-          const bytes = new Uint8Array(await blob.arrayBuffer());
-          const patched = embedJsonInPng(bytes, JSON.stringify(exportDoc));
-          finalBlob = new Blob([new Uint8Array(patched)], { type: 'image/png' });
-        } catch {
-          // Fall back to plain PNG if metadata embedding fails
-        }
-      }
+      const finalBlob = await attachDiagramMetadataToPngBlob(blob, doc, options, selection);
 
       const url = URL.createObjectURL(finalBlob);
       const link = document.createElement('a');
@@ -502,7 +522,7 @@ export async function downloadDiagramAsPng(
 }
 
 function stripFileExtension(name: string): string {
-  return name.replace(/\.(infrasketch\.json|json|png|svg|ya?ml)$/i, '').trim();
+  return name.replace(/\.(infrasketch\.json|json|png|svg|ya?ml|tf|hcl)$/i, '').trim();
 }
 
 export async function parseImportedFile(
@@ -540,6 +560,21 @@ export async function parseImportedFile(
     const parsed = parseAndValidateDiagramJson(rawJson);
     if (!parsed.ok) return parsed;
     return { ok: true, doc: parsed.doc, sourceLabel: 'SVG' };
+  }
+
+  if (lower.endsWith('.tf') || lower.endsWith('.hcl')) {
+    const hclText = await file.text();
+    const imported = importIacYaml(hclText, {
+      format: 'terraform',
+      title: stripFileExtension(file.name) || undefined,
+    });
+    if (!imported.ok) return imported;
+    return {
+      ok: true,
+      doc: imported.doc,
+      sourceLabel: 'Terraform HCL',
+      warnings: imported.warnings,
+    };
   }
 
   if (lower.endsWith('.yml') || lower.endsWith('.yaml') || mime.includes('yaml')) {
@@ -581,11 +616,34 @@ export async function copyDiagramPngToClipboard(
     return { ok: false, error: 'Gagal membuat gambar PNG.' };
   }
 
+  const finalBlob = await attachDiagramMetadataToPngBlob(blob, doc, options, selection);
+
   try {
-    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': finalBlob })]);
     return { ok: true };
   } catch {
     return { ok: false, error: 'Izin clipboard ditolak browser. Gunakan Unduh PNG.' };
+  }
+}
+
+export async function copyDiagramSvgToClipboard(
+  doc: DiagramDocument,
+  options: ExportOptions,
+  selection?: Selection
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
+    return { ok: false, error: 'Browser tidak mendukung salin SVG ke clipboard.' };
+  }
+  const fontCss = await getEmbeddedSvgFontStyle();
+  const built = buildDiagramSvgString(doc, options, selection, fontCss);
+  if (!built) {
+    return { ok: false, error: 'Tidak ada elemen untuk disalin.' };
+  }
+  try {
+    await navigator.clipboard.writeText(built.svg);
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Izin clipboard ditolak browser. Gunakan Unduh SVG.' };
   }
 }
 

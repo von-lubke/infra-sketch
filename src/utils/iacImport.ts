@@ -19,8 +19,9 @@ import {
   type LayoutDirection,
 } from './autoLayout';
 import { normalizeStackCount } from './roughSvg';
+import { importTerraformHcl, looksLikeTerraformHcl } from './terraformImport';
 
-export type IacFormat = 'auto' | 'compose' | 'k8s';
+export type IacFormat = 'auto' | 'compose' | 'k8s' | 'terraform';
 
 export interface IacImportOptions {
   format?: IacFormat;
@@ -32,7 +33,7 @@ export type IacImportResult =
   | {
       ok: true;
       doc: DiagramDocument;
-      detectedFormat: 'compose' | 'k8s';
+      detectedFormat: 'compose' | 'k8s' | 'terraform';
       warnings: string[];
     }
   | {
@@ -1014,7 +1015,7 @@ function importKubernetesYaml(
 }
 
 /**
- * Parses Docker Compose or multi-document Kubernetes YAML into a laid-out
+ * Parses Docker Compose, multi-document Kubernetes YAML, or Terraform HCL (`.tf`) into a laid-out
  * InfraSketch v2 `DiagramDocument`.
  */
 export function importIacYaml(
@@ -1022,7 +1023,15 @@ export function importIacYaml(
   options: IacImportOptions = {}
 ): IacImportResult {
   if (!rawYaml.trim()) {
-    return { ok: false, error: 'Konten YAML kosong.' };
+    return { ok: false, error: 'Konten IaC / YAML kosong.' };
+  }
+
+  const requested = options.format ?? 'auto';
+  if (requested === 'terraform' || (requested === 'auto' && looksLikeTerraformHcl(rawYaml))) {
+    return importTerraformHcl(rawYaml, {
+      title: options.title,
+      direction: options.direction,
+    });
   }
 
   let parsedDocs: Array<Record<string, unknown>> = [];
@@ -1053,7 +1062,6 @@ export function importIacYaml(
     return { ok: false, error: 'Tidak ditemukan objek YAML yang valid.' };
   }
 
-  const requested = options.format ?? 'auto';
   const hasK8s = parsedDocs.some(
     (d) => typeof d.apiVersion === 'string' && typeof d.kind === 'string'
   );
@@ -1073,7 +1081,7 @@ export function importIacYaml(
     return {
       ok: false,
       error:
-        'Format YAML tidak dikenali sebagai Docker Compose (services) atau Kubernetes manifest (apiVersion + kind).',
+        'Format tidak dikenali sebagai Docker Compose (services), Kubernetes manifest (apiVersion + kind), atau Terraform HCL (resource/module).',
     };
   }
 

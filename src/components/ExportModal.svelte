@@ -8,6 +8,7 @@
   import {
     buildDiagramSvgString,
     copyDiagramPngToClipboard,
+    copyDiagramSvgToClipboard,
     downloadDiagramAsPng,
     downloadDiagramAsSvg,
     exceedsCanvasLimits,
@@ -27,6 +28,7 @@
   let { open, doc, selection, themeMode = 'light', onExportJson, onClose, onNotify }: Props = $props();
 
   const EXPORT_FORMATS: Array<ExportOptions['format']> = ['png', 'svg'];
+  const EXPORT_THEMES: Array<'light' | 'dark'> = ['light', 'dark'];
   const EXPORT_BACKGROUNDS: Array<ExportOptions['background']> = ['white', 'transparent'];
   const EXPORT_SCALES: Array<ExportOptions['scale']> = [1, 2, 3];
   const EXPORT_PADDINGS = [24, 40, 64];
@@ -34,11 +36,13 @@
   let options = $state<ExportOptions>({
     format: 'png',
     background: 'white',
+    theme: 'light',
     scale: 2,
     padding: 40,
     selectionOnly: false,
     embedDocument: true,
   });
+  let wasOpen = false;
   let previewUrl = $state<string | null>(null);
   let previewError = $state<string | null>(null);
   let dimensions = $state<{ w: number; h: number } | null>(null);
@@ -48,6 +52,13 @@
   const effectiveOptions = $derived<ExportOptions>({
     ...options,
     selectionOnly: hasSelection && options.selectionOnly,
+  });
+
+  $effect(() => {
+    if (open && !wasOpen) {
+      options = { ...options, theme: themeMode };
+    }
+    wasOpen = open;
   });
 
   $effect(() => {
@@ -139,12 +150,15 @@
     }
   }
 
-  async function handleCopyPng() {
+  async function handleCopy() {
     isExporting = true;
-    const res = await copyDiagramPngToClipboard(doc, effectiveOptions, selection);
+    const isSvg = effectiveOptions.format === 'svg';
+    const res = isSvg
+      ? await copyDiagramSvgToClipboard(doc, effectiveOptions, selection)
+      : await copyDiagramPngToClipboard(doc, effectiveOptions, selection);
     isExporting = false;
     if (res.ok) {
-      onNotify('Gambar PNG disalin ke clipboard.');
+      onNotify(isSvg ? 'Kode SVG disalin ke clipboard.' : 'Gambar PNG disalin ke clipboard.');
       onClose();
     } else {
       onNotify(res.error, 'error');
@@ -188,11 +202,11 @@
       <div
         class="p-6 border-b border-slate-200 flex flex-col items-center justify-center gap-2 min-h-[220px] max-h-[320px] overflow-hidden"
         style={effectiveOptions.background === 'transparent'
-          ? themeMode === 'dark'
+          ? (effectiveOptions.theme ?? 'light') === 'dark'
             ? 'background-color: #1e293b; background-image: linear-gradient(45deg, #334155 25%, transparent 25%), linear-gradient(-45deg, #334155 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #334155 75%), linear-gradient(-45deg, transparent 75%, #334155 75%); background-size: 16px 16px; background-position: 0 0, 0 8px, 8px -8px, -8px 0px;'
             : 'background-color: #f1f5f9; background-image: linear-gradient(45deg, #e2e8f0 25%, transparent 25%), linear-gradient(-45deg, #e2e8f0 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #e2e8f0 75%), linear-gradient(-45deg, transparent 75%, #e2e8f0 75%); background-size: 16px 16px; background-position: 0 0, 0 8px, 8px -8px, -8px 0px;'
-          : themeMode === 'dark'
-            ? 'background-color: #131924;'
+          : (effectiveOptions.theme ?? 'light') === 'dark'
+            ? 'background-color: #0e131d;'
             : 'background-color: #f8fafc;'}
       >
         {#if previewUrl}
@@ -213,7 +227,7 @@
 
       <!-- Export Controls -->
       <div class="p-6 space-y-4 bg-white">
-        <div class="grid grid-cols-1 sm:grid-cols-4 gap-4">
+        <div class="grid grid-cols-1 sm:grid-cols-5 gap-3">
           <div class="space-y-1.5">
             <span class="block text-xs font-medium text-slate-700">Format</span>
             <div class="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg">
@@ -234,7 +248,26 @@
           </div>
 
           <div class="space-y-1.5">
-            <span class="block text-xs font-medium text-slate-700">Latar Belakang</span>
+            <span class="block text-xs font-medium text-slate-700">Tema</span>
+            <div class="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg">
+              {#each EXPORT_THEMES as th (th)}
+                <button
+                  type="button"
+                  onclick={() => (options = { ...options, theme: th })}
+                  class={`py-1.5 text-xs font-medium rounded-md transition-colors cursor-pointer ${
+                    (options.theme ?? 'light') === th
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {th === 'light' ? 'Terang' : 'Gelap'}
+                </button>
+              {/each}
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <span class="block text-xs font-medium text-slate-700">Latar</span>
             <div class="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg">
               {#each EXPORT_BACKGROUNDS as bg (bg)}
                 <button
@@ -246,7 +279,7 @@
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  {bg === 'white' ? 'Putih' : 'Transparan'}
+                  {bg === 'white' ? ((options.theme ?? 'light') === 'dark' ? 'Gelap' : 'Putih') : 'Transp.'}
                 </button>
               {/each}
             </div>
@@ -350,12 +383,12 @@
           {/if}
           <button
             type="button"
-            onclick={handleCopyPng}
+            onclick={handleCopy}
             disabled={isExporting || !previewUrl || Boolean(previewError)}
             class="flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 hover:text-slate-900 bg-white hover:bg-slate-100 border border-slate-200 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
           >
             <Copy class="w-3.5 h-3.5" />
-            <span>Salin PNG</span>
+            <span>{effectiveOptions.format === 'svg' ? 'Salin SVG' : 'Salin PNG'}</span>
           </button>
           <button
             type="button"

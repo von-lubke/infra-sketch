@@ -81,7 +81,15 @@
     themeMode = 'light',
   }: Props = $props();
 
-  const PROVIDER_TABS: Array<Provider | 'all'> = ['all', 'generic', 'aws', 'gcp', 'azure', 'k8s'];
+  const PROVIDER_TABS: Array<Provider | 'all'> = [
+    'all',
+    'generic',
+    'aws',
+    'gcp',
+    'azure',
+    'k8s',
+    'cloudflare',
+  ];
   const GENERIC_COMPONENTS = CATALOG_COMPONENTS.filter((c) => c.provider === 'generic');
   const appVersion = __APP_VERSION__;
 
@@ -341,7 +349,7 @@
       class="flex-1 w-full overflow-y-auto scrollbar-none flex flex-col items-center gap-1.5 pb-2"
     >
       {#each GENERIC_COMPONENTS as comp (comp.id)}
-        {@const theme = getColorTheme(comp.colorTheme, themeMode)}
+        {const theme = $derived(getColorTheme(comp.colorTheme, themeMode))}
         <button
           type="button"
           draggable={true}
@@ -501,7 +509,7 @@
       <div class="relative bg-slate-100 rounded-lg p-1">
         <div
           bind:this={tabsScrollEl}
-          use:nonPassiveWheel={handleTabsWheel}
+          {@attach nonPassiveWheel(handleTabsWheel)}
           role="tablist"
           tabindex={-1}
           aria-label="Filter provider komponen"
@@ -513,7 +521,7 @@
           }`}
         >
           {#each PROVIDER_TABS as prov (prov)}
-            {@const active = activeProvider === prov}
+            {const active = $derived(activeProvider === prov)}
             <button
               data-provider={prov}
               type="button"
@@ -601,7 +609,7 @@
           </div>
           <div class="grid grid-cols-2 gap-2">
             {#each filteredGroups as group (group.kind)}
-              {@const theme = getColorTheme(group.colorTheme, themeMode)}
+              {const theme = $derived(getColorTheme(group.colorTheme, themeMode))}
               <button
                 type="button"
                 draggable={true}
@@ -706,7 +714,7 @@
         {:else}
           <div class="grid grid-cols-2 gap-2">
             {#each filteredComponents as comp (comp.id)}
-              {@const theme = getColorTheme(comp.colorTheme, themeMode)}
+              {const theme = $derived(getColorTheme(comp.colorTheme, themeMode))}
               <button
                 type="button"
                 draggable={true}

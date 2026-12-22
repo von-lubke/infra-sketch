@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { ARCHITECTURE_TEMPLATES } from '../data/templates';
 import { validateDiagramJson } from './diagramValidation';
 import {
+  attachDiagramMetadataToPngBlob,
   buildDiagramSvgString,
   extractDiagramJsonFromSvg,
+  extractJsonFromPng,
   parseAndValidateDiagramJson,
 } from './exportImport';
 
@@ -215,5 +217,63 @@ describe('exportImport', () => {
     expect(svgRes).not.toBeNull();
     expect(svgRes!.svg).toContain('clipPath id="svg-txt-clip-note-long"');
     expect((svgRes!.svg.match(/<text /g) ?? []).length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('embeds and omits diagram metadata on PNG blobs according to embedDocument option', async () => {
+    const minimalPng = new Uint8Array([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+      0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+      0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+      0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+      0x89, 0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41,
+      0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
+      0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00,
+      0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae,
+      0x42, 0x60, 0x82,
+    ]);
+    const baseBlob = new Blob([minimalPng], { type: 'image/png' });
+    const doc = ARCHITECTURE_TEMPLATES[0].build();
+
+    const embedded = await attachDiagramMetadataToPngBlob(baseBlob, doc, {
+      selectionOnly: false,
+      embedDocument: true,
+    });
+    const extracted = extractJsonFromPng(new Uint8Array(await embedded.arrayBuffer()));
+    expect(extracted).not.toBeNull();
+    const reparsed = parseAndValidateDiagramJson(extracted!);
+    expect(reparsed.ok).toBe(true);
+    if (reparsed.ok) {
+      expect(reparsed.doc.title).toBe(doc.title);
+      expect(reparsed.doc.nodes).toHaveLength(doc.nodes.length);
+    }
+
+    const plain = await attachDiagramMetadataToPngBlob(baseBlob, doc, {
+      selectionOnly: false,
+      embedDocument: false,
+    });
+    expect(extractJsonFromPng(new Uint8Array(await plain.arrayBuffer()))).toBeNull();
+  });
+
+  it('renders dark mode SVG with dark canvas background and high-contrast dark palette while preserving metadata', () => {
+    const doc = ARCHITECTURE_TEMPLATES[1].build();
+    const darkSvg = buildDiagramSvgString(doc, {
+      background: 'white',
+      theme: 'dark',
+      padding: 24,
+      selectionOnly: false,
+    });
+    expect(darkSvg).not.toBeNull();
+    expect(darkSvg!.svg).toContain('fill="#131924"');
+    expect(darkSvg!.svg).toContain('fill="#1e2636"');
+    expect(darkSvg!.svg).toContain('fill="#ffffff"');
+
+    // Embedded metadata remains canonical and valid
+    const extracted = extractDiagramJsonFromSvg(darkSvg!.svg);
+    expect(extracted).not.toBeNull();
+    const reparsed = parseAndValidateDiagramJson(extracted!);
+    expect(reparsed.ok).toBe(true);
+    if (reparsed.ok) {
+      expect(reparsed.doc.title).toBe(doc.title);
+    }
   });
 });

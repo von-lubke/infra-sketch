@@ -126,7 +126,7 @@
       {
         id: 'act-yaml',
         group: 'Aksi',
-        label: 'Import / Paste YAML (Compose / K8s)',
+        label: 'Import / Paste IaC (Compose / K8s / Terraform)',
         actionKind: 'yaml',
         run: onOpenYamlImport,
       },
@@ -269,7 +269,7 @@
         <Search class="w-4 h-4 text-slate-400 shrink-0" />
         <input
           type="text"
-          use:focusOnMount
+          {@attach focusOnMount}
           bind:value={query}
           placeholder="Cari komponen, diagram, atau aksi..."
           aria-label="Cari perintah atau elemen"

@@ -143,7 +143,7 @@
       <input
         type="text"
         bind:value={draftTitle}
-        use:focusOnMount
+        {@attach focusOnMount}
         onblur={commitTitle}
         onkeydown={(e) => {
           if (e.key === 'Enter') commitTitle();
@@ -214,7 +214,7 @@
 
                 <div class="max-h-44 overflow-y-auto px-1.5 space-y-0.5">
                   {#each recentRecords as rec (rec.id)}
-                    {@const isActive = rec.id === activeDiagramId}
+                    {const isActive = $derived(rec.id === activeDiagramId)}
                     <button
                       type="button"
                       onclick={() => {
@@ -314,10 +314,10 @@
     <input
       bind:this={fileInputEl}
       type="file"
-      accept=".json,.png,.svg,.yml,.yaml,application/json,image/png,image/svg+xml"
+      accept=".json,.png,.svg,.yml,.yaml,.tf,.hcl,application/json,image/png,image/svg+xml"
       onchange={handleFileChange}
       class="hidden"
-      aria-label="Import file JSON, PNG, SVG, atau YAML"
+      aria-label="Import file JSON, PNG, SVG, YAML, atau Terraform"
     />
 
     <div class="relative" bind:this={importMenuEl}>
@@ -350,7 +350,7 @@
             <Import class="w-3.5 h-3.5 text-slate-500 mt-0.5 shrink-0" />
             <div>
               <div class="text-xs font-semibold text-slate-900">Import File...</div>
-              <div class="text-[11px] text-slate-500 mt-0.5">JSON, PNG/SVG bermetadata, atau YAML</div>
+              <div class="text-[11px] text-slate-500 mt-0.5">JSON, PNG/SVG bermetadata, YAML, atau .tf</div>
             </div>
           </button>
 
@@ -365,8 +365,8 @@
             >
               <FileCode class="w-3.5 h-3.5 text-indigo-600 mt-0.5 shrink-0" />
               <div>
-                <div class="text-xs font-semibold text-slate-900">Paste YAML...</div>
-                <div class="text-[11px] text-slate-500 mt-0.5">Docker Compose atau Kubernetes</div>
+                <div class="text-xs font-semibold text-slate-900">Paste YAML / Terraform...</div>
+                <div class="text-[11px] text-slate-500 mt-0.5">Compose, Kubernetes, atau Terraform HCL</div>
               </div>
             </button>
           {/if}

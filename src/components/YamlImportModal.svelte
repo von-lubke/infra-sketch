@@ -26,9 +26,10 @@
   let warningList = $state<string[]>([]);
 
   const FORMAT_OPTIONS: Array<{ value: IacFormat; label: string }> = [
-    { value: 'auto', label: 'Auto-detect' },
-    { value: 'compose', label: 'Docker Compose' },
-    { value: 'k8s', label: 'Kubernetes YAML' },
+    { value: 'auto', label: 'Auto' },
+    { value: 'compose', label: 'Compose' },
+    { value: 'k8s', label: 'K8s' },
+    { value: 'terraform', label: 'Terraform' },
   ];
 
   const DIRECTION_OPTIONS: Array<{ value: LayoutDirection; label: string }> = [
@@ -82,7 +83,7 @@
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Import Docker Compose atau Kubernetes YAML"
+      aria-label="Import Docker Compose, Kubernetes YAML, atau Terraform HCL"
       class="bg-white border border-slate-200 rounded-2xl shadow-xl w-full max-w-2xl overflow-hidden flex flex-col"
     >
       <!-- Header -->
@@ -92,9 +93,9 @@
             <FileCode class="w-4 h-4" />
           </div>
           <div>
-            <h2 class="text-base font-semibold text-slate-900">Import YAML (Compose / Kubernetes)</h2>
+            <h2 class="text-base font-semibold text-slate-900">Import IaC (Compose / K8s / Terraform)</h2>
             <p class="text-xs text-slate-500 mt-0.5">
-              Tempel isi <code class="font-mono">docker-compose.yml</code> atau manifest K8s multi-dokumen untuk langsung menjadi diagram.
+              Tempel <code class="font-mono">docker-compose.yml</code>, manifest K8s, atau Terraform <code class="font-mono">.tf</code> untuk langsung menjadi diagram.
             </p>
           </div>
         </div>
@@ -126,7 +127,7 @@
 
           <div class="space-y-1.5">
             <span class="block text-xs font-medium text-slate-700">Format Config</span>
-            <div class="grid grid-cols-3 gap-1 p-1 bg-slate-100 rounded-lg">
+            <div class="grid grid-cols-4 gap-1 p-1 bg-slate-100 rounded-lg">
               {#each FORMAT_OPTIONS as opt (opt.value)}
                 <button
                   type="button"
@@ -165,13 +166,15 @@
 
         <div class="space-y-1.5">
           <label for="yaml-import-textarea" class="block text-xs font-medium text-slate-700">
-            Konten YAML
+            Konten YAML / Terraform HCL
           </label>
           <textarea
             id="yaml-import-textarea"
             rows={12}
             bind:value={yamlText}
-            placeholder={"services:\n  api:\n    image: node:22-alpine\n    ports:\n      - \"3000:3000\"\n    depends_on:\n      - postgres\n  postgres:\n    image: postgres:16"}
+            placeholder={format === 'terraform'
+              ? 'resource "aws_vpc" "main" {\n  cidr_block = "10.0.0.0/16"\n}\nresource "aws_subnet" "public" {\n  vpc_id = aws_vpc.main.id\n  cidr_block = "10.0.1.0/24"\n  map_public_ip_on_launch = true\n}\nresource "aws_instance" "api" {\n  subnet_id = aws_subnet.public.id\n  instance_type = "t3.medium"\n}'
+              : 'services:\n  api:\n    image: node:22-alpine\n    ports:\n      - "3000:3000"\n    depends_on:\n      - postgres\n  postgres:\n    image: postgres:16'}
             class="w-full px-3 py-2.5 text-xs font-mono text-slate-900 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:border-indigo-500 focus:bg-white resize-y"
           ></textarea>
         </div>
