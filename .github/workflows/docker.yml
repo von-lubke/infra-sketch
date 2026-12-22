@@ -43,12 +43,13 @@ jobs:
           bun run build
 
   docker:
-    name: Build & Push to GHCR
+    name: Build, Scan (Trivy) & Push to GHCR
     needs: check
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
+      security-events: write
 
     steps:
       - name: Checkout repository
@@ -56,6 +57,44 @@ jobs:
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
+
+      - name: Build Docker image locally for security scan
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          push: false
+          tags: infrasketch:ci-scan
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Scan Docker image with Trivy (SARIF report)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: 'infrasketch:ci-scan'
+          format: 'sarif'
+          output: 'trivy-results.sarif'
+          vuln-type: 'os,library'
+          severity: 'CRITICAL,HIGH,MEDIUM'
+          ignore-unfixed: true
+          exit-code: '0'
+
+      - name: Upload Trivy scan results to GitHub Security tab
+        uses: github/codeql-action/upload-sarif@v4
+        if: always() && hashFiles('trivy-results.sarif') != ''
+        continue-on-error: true
+        with:
+          sarif_file: 'trivy-results.sarif'
+
+      - name: Enforce Trivy security gate (CRITICAL & HIGH)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: 'infrasketch:ci-scan'
+          format: 'table'
+          vuln-type: 'os,library'
+          severity: 'CRITICAL,HIGH'
+          ignore-unfixed: true
+          exit-code: '1'
 
       - name: Authenticate with GitHub Container Registry
         if: github.event_name != 'pull_request'
@@ -66,6 +105,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Extract image tags and OCI labels
+        if: github.event_name != 'pull_request'
         id: oci
         uses: docker/metadata-action@v5
         with:
@@ -78,12 +118,12 @@ jobs:
             type=sha,prefix=sha-
             type=raw,value=latest,enable={{is_default_branch}}
 
-      - name: Build and push InfraSketch Docker image
+      - name: Push InfraSketch Docker image to GHCR
+        if: github.event_name != 'pull_request'
         uses: docker/build-push-action@v6
         with:
           context: .
-          push: ${{ github.event_name != 'pull_request' }}
+          push: true
           tags: ${{ steps.oci.outputs.tags }}
           labels: ${{ steps.oci.outputs.labels }}
           cache-from: type=gha
-          cache-to: type=gha,mode=max

@@ -14,7 +14,8 @@ RUN bun run build
 # Stage 2: Runtime produksi minimal berbasis Nginx non-root pada port 5758
 FROM nginx:alpine AS prod
 
-RUN sed -i '/^user /d; s|/run/nginx.pid|/tmp/nginx.pid|' /etc/nginx/nginx.conf \
+RUN apk upgrade --no-cache \
+ && sed -i '/^user /d; s|/run/nginx.pid|/tmp/nginx.pid|' /etc/nginx/nginx.conf \
  && printf 'server {\n\
   listen 5758;\n\
   server_name _;\n\

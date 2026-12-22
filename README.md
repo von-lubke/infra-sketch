@@ -209,7 +209,7 @@ infra-sketch/
 ├── .agents/skills/
 │   └── infra-sketch               # Symlink ke ../../skills/infra-sketch untuk auto-discovery agent
 ├── .github/workflows/
-│   ├── docker.yml                 # CI: typecheck, lint, test, build & push image Docker ke GHCR
+│   ├── docker.yml                 # CI: typecheck, lint, test, build, scan Trivy, & push Docker ke GHCR
 │   └── release.yml                # Release CI: validasi SemVer, arsip dist, checksum, & GitHub Release
 ├── skills/infra-sketch/
 │   ├── SKILL.md                   # Instruksi Agent Skill (skema v2, aturan layout, alur kerja)
