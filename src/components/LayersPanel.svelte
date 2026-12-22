@@ -199,23 +199,23 @@
 </script>
 
 {#snippet renderBranch(parentId: string | undefined, depth: number)}
-  {@const groups = childGroupsOf(parentId).filter((g) => groupMatchesTree(g, normalizedQuery))}
-  {@const nodes = childNodesOf(parentId).filter((n) => nodeMatches(n, normalizedQuery))}
-  {@const texts = childTextsOf(parentId).filter((t) => textMatches(t, normalizedQuery))}
+  {const groups = $derived(childGroupsOf(parentId).filter((g) => groupMatchesTree(g, normalizedQuery)))}
+  {const nodes = $derived(childNodesOf(parentId).filter((n) => nodeMatches(n, normalizedQuery)))}
+  {const texts = $derived(childTextsOf(parentId).filter((t) => textMatches(t, normalizedQuery)))}
 
   {#each groups as grp (grp.id)}
-    {@const selected = selectionHas(selection, 'group', grp.id)}
-    {@const lightTheme = COLOR_THEMES[grp.colorTheme] ?? COLOR_THEMES.indigo}
-    {@const theme = getColorTheme(grp.colorTheme, themeMode)}
-    {@const styleMeta = GROUP_STYLE_MAP[grp.kind] ?? GROUP_STYLE_MAP.vpc}
-    {@const hasChildren =
-      childGroupsOf(grp.id).length > 0 ||
+    {const selected = $derived(selectionHas(selection, 'group', grp.id))}
+    {const lightTheme = $derived(COLOR_THEMES[grp.colorTheme] ?? COLOR_THEMES.indigo)}
+    {const theme = $derived(getColorTheme(grp.colorTheme, themeMode))}
+    {const styleMeta = $derived(GROUP_STYLE_MAP[grp.kind] ?? GROUP_STYLE_MAP.vpc)}
+    {const hasChildren =
+      $derived(childGroupsOf(grp.id).length > 0 ||
       childNodesOf(grp.id).length > 0 ||
-      childTextsOf(grp.id).length > 0}
-    {@const isFolded = !normalizedQuery && foldedTreeIds.has(grp.id)}
-    {@const stack = normalizeStackCount(grp.stackCount)}
-    {@const lTag = layoutShort(grp.layout)}
-    {@const isDropTarget = dropTargetId === grp.id}
+      childTextsOf(grp.id).length > 0)}
+    {const isFolded = $derived(!normalizedQuery && foldedTreeIds.has(grp.id))}
+    {const stack = $derived(normalizeStackCount(grp.stackCount))}
+    {const lTag = $derived(layoutShort(grp.layout))}
+    {const isDropTarget = $derived(dropTargetId === grp.id)}
 
     <div
       role="treeitem"
@@ -334,10 +334,10 @@
   {/each}
 
   {#each nodes as node (node.id)}
-    {@const selected = selectionHas(selection, 'node', node.id)}
-    {@const lightTheme = COLOR_THEMES[node.colorTheme] ?? COLOR_THEMES.slate}
-    {@const theme = getColorTheme(node.colorTheme, themeMode)}
-    {@const stack = normalizeStackCount(node.stackCount)}
+    {const selected = $derived(selectionHas(selection, 'node', node.id))}
+    {const lightTheme = $derived(COLOR_THEMES[node.colorTheme] ?? COLOR_THEMES.slate)}
+    {const theme = $derived(getColorTheme(node.colorTheme, themeMode))}
+    {const stack = $derived(normalizeStackCount(node.stackCount))}
     <div
       role="treeitem"
       tabindex={-1}
@@ -398,8 +398,8 @@
   {/each}
 
   {#each texts as item (item.id)}
-    {@const selected = selectionHas(selection, 'text', item.id)}
-    {@const firstLine = item.text.split('\n')[0]?.trim() || 'Catatan'}
+    {const selected = $derived(selectionHas(selection, 'text', item.id))}
+    {const firstLine = $derived(item.text.split('\n')[0]?.trim() || 'Catatan')}
     <div
       role="treeitem"
       tabindex={-1}
@@ -524,12 +524,12 @@
           {#if edgesSectionOpen || normalizedQuery}
             <div class="mt-0.5 space-y-0.5">
               {#each filteredEdges as edge (edge.id)}
-                {@const selected = selectionHas(selection, 'edge', edge.id)}
-                {@const srcName = endpointLabel(edge.sourceId, edge.sourceKind)}
-                {@const tgtName = endpointLabel(edge.targetId, edge.targetKind)}
-                {@const edgeTitle = edge.label.trim()
+                {const selected = $derived(selectionHas(selection, 'edge', edge.id))}
+                {const srcName = $derived(endpointLabel(edge.sourceId, edge.sourceKind))}
+                {const tgtName = $derived(endpointLabel(edge.targetId, edge.targetKind))}
+                {const edgeTitle = $derived(edge.label.trim()
                   ? `${edge.label.trim()} · ${srcName} → ${tgtName}`
-                  : `${srcName} → ${tgtName}`}
+                  : `${srcName} → ${tgtName}`)}
                 <button
                   type="button"
                   onclick={(e) => onSelectItem({ kind: 'edge', id: edge.id }, e.shiftKey)}

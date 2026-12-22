@@ -167,7 +167,7 @@
             <input
               type="text"
               bind:value={renameDraft}
-              use:focusOnMount
+              {@attach focusOnMount}
               onclick={(e) => e.stopPropagation()}
               onblur={commitRename}
               onkeydown={(e) => {

@@ -225,7 +225,7 @@
 
   {#if showPorts}
     {#each ANCHOR_SIDES as side (side)}
-      {@const pt = getAnchorPoint({ x: 0, y: 0, width: node.width, height: node.height }, side)}
+      {const pt = $derived(getAnchorPoint({ x: 0, y: 0, width: node.width, height: node.height }, side))}
       <g transform={`translate(${pt.x}, ${pt.y})`}>
         <circle
           r={10}

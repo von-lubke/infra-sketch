@@ -1435,12 +1435,12 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   bind:this={canvasContainerEl}
-  use:nonPassiveWheel={handleWheelNative}
-  use:nonPassivePinchGesture={{
+  {@attach nonPassiveWheel(handleWheelNative)}
+  {@attach nonPassivePinchGesture({
     onStart: handleGestureStart,
     onChange: handleGestureChange,
     onEnd: handleGestureEnd,
-  }}
+  })}
   ondragover={handleDragOver}
   ondragleave={handleDragLeave}
   ondrop={handleDrop}
@@ -1541,16 +1541,16 @@
       <!-- Layer 1: VPC / Subnet / Cluster Group Containers -->
       <g>
         {#each visible.visibleGroups as group (group.id)}
-          {@const box = visible.effectiveGroupBoxes.get(group.id) ?? group}
-          {@const isSelected = selectionHas(selection, 'group', group.id)}
-          {@const showResize =
-            singleSelection?.kind === 'group' &&
+          {const box = $derived(visible.effectiveGroupBoxes.get(group.id) ?? group)}
+          {const isSelected = $derived(selectionHas(selection, 'group', group.id))}
+          {const showResize =
+            $derived(singleSelection?.kind === 'group' &&
             singleSelection.id === group.id &&
             !group.locked &&
-            !group.collapsed}
-          {@const isConnectOrigin =
-            draftEdge?.sourceKind === 'group' && draftEdge.sourceId === group.id}
-          {@const showPorts = isSelected || toolMode === 'connect' || Boolean(draftEdge)}
+            !group.collapsed)}
+          {const isConnectOrigin =
+            $derived(draftEdge?.sourceKind === 'group' && draftEdge.sourceId === group.id)}
+          {const showPorts = $derived(isSelected || toolMode === 'connect' || Boolean(draftEdge))}
           <SketchGroupItem
             {group}
             {themeMode}
@@ -1578,11 +1578,11 @@
       <!-- Layer 2: Labeled Connector Edges -->
       <g>
         {#each visible.visibleEdges as item (item.edge.id)}
-          {@const isSelected = selectionHas(selection, 'edge', item.edge.id)}
-          {@const showReconnect =
-            singleSelection?.kind === 'edge' &&
+          {const isSelected = $derived(selectionHas(selection, 'edge', item.edge.id))}
+          {const showReconnect =
+            $derived(singleSelection?.kind === 'edge' &&
             singleSelection.id === item.edge.id &&
-            !item.redirected}
+            !item.redirected)}
           <SketchEdgeItem
             edge={item.edge}
             {themeMode}
@@ -1604,16 +1604,16 @@
       <!-- Layer 3: Cloud Service Nodes -->
       <g>
         {#each visible.visibleNodes as node (node.id)}
-          {@const isSelected = selectionHas(selection, 'node', node.id)}
-          {@const showResize =
-            singleSelection?.kind === 'node' && singleSelection.id === node.id && !node.locked}
-          {@const isConnectOrigin =
-            draftEdge?.sourceKind === 'node' && draftEdge.sourceId === node.id}
-          {@const showPorts =
-            isSelected ||
+          {const isSelected = $derived(selectionHas(selection, 'node', node.id))}
+          {const showResize =
+            $derived(singleSelection?.kind === 'node' && singleSelection.id === node.id && !node.locked)}
+          {const isConnectOrigin =
+            $derived(draftEdge?.sourceKind === 'node' && draftEdge.sourceId === node.id)}
+          {const showPorts =
+            $derived(isSelected ||
             hoveredKey === `node:${node.id}` ||
             toolMode === 'connect' ||
-            Boolean(draftEdge)}
+            Boolean(draftEdge))}
           <SketchNodeItem
             {node}
             {themeMode}
@@ -1637,9 +1637,9 @@
       <!-- Layer 4: Sticky Notes & Free Text Annotations -->
       <g>
         {#each visible.visibleTexts as item (item.id)}
-          {@const isSelected = selectionHas(selection, 'text', item.id)}
-          {@const showResize =
-            singleSelection?.kind === 'text' && singleSelection.id === item.id && !item.locked}
+          {const isSelected = $derived(selectionHas(selection, 'text', item.id))}
+          {const showResize =
+            $derived(singleSelection?.kind === 'text' && singleSelection.id === item.id && !item.locked)}
           <SketchTextItem
             {item}
             {themeMode}
@@ -1729,7 +1729,7 @@
     {#key `${inlineEdit.kind}:${inlineEdit.id}`}
       {#if inlineEdit.multiline}
         <textarea
-          use:focusOnMount
+          {@attach focusOnMount}
           value={inlineEdit.value}
           oninput={(e) => {
             if (inlineEdit) inlineEdit.value = e.currentTarget.value;
@@ -1752,7 +1752,7 @@
       {:else}
         <input
           type="text"
-          use:focusOnMount
+          {@attach focusOnMount}
           value={inlineEdit.value}
           oninput={(e) => {
             if (inlineEdit) inlineEdit.value = e.currentTarget.value;

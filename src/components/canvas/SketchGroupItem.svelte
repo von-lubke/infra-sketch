@@ -219,8 +219,8 @@
     {/if}
 
     {#if layoutTag}
-      {@const tagW = layoutTag.length > 1 ? 30 : 18}
-      {@const tagX = (onToggleCollapse ? collapseBtnX - tagW - 5 : displayW - tagW - 10)}
+      {const tagW = $derived(layoutTag.length > 1 ? 30 : 18)}
+      {const tagX = ($derived(onToggleCollapse ? collapseBtnX - tagW - 5 : displayW - tagW - 10))}
       <g transform={`translate(${tagX}, ${collapseBtnY})`} class="pointer-events-none">
         <rect
           x={0}
@@ -357,7 +357,7 @@
 
   {#if showPorts}
     {#each ANCHOR_SIDES as side (side)}
-      {@const pt = getAnchorPoint({ x: 0, y: 0, width: displayW, height: displayH }, side)}
+      {const pt = $derived(getAnchorPoint({ x: 0, y: 0, width: displayW, height: displayH }, side))}
       <g transform={`translate(${pt.x}, ${pt.y})`}>
         <circle
           r={10}

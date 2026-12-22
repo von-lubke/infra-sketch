@@ -316,7 +316,7 @@
   incLabel: string,
   disabled = false
 )}
-  {@const count = normalizeStackCount(rawCount)}
+  {const count = $derived(normalizeStackCount(rawCount))}
   <div class="space-y-2">
     <div class="flex items-center justify-between">
       <label for={inputId} class="block text-xs font-medium text-slate-700">
@@ -518,7 +518,7 @@
           <span class="block text-xs font-medium text-slate-700">Ikon Komponen</span>
           <div class="grid grid-cols-6 gap-1.5">
             {#each ICON_KEYS as key (key)}
-              {@const active = selectedNode.iconKey === key}
+              {const active = $derived(selectedNode.iconKey === key)}
                 <button
                   type="button"
                   disabled={Boolean(selectedNode.locked)}
@@ -630,7 +630,7 @@
             <span class="block text-xs font-medium text-slate-700">Auto-Stack Isi</span>
             <div class="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-lg">
               {#each GROUP_LAYOUT_MODES as mode (mode)}
-                {@const active = (selectedGroup.layout ?? 'free') === mode}
+                {const active = $derived((selectedGroup.layout ?? 'free') === mode)}
                 <button
                   type="button"
                   disabled={Boolean(selectedGroup.locked)}
@@ -1061,7 +1061,7 @@
         <span class="block text-xs font-medium text-slate-700">Warna Sketsa</span>
         <div class="grid grid-cols-7 gap-1.5">
           {#each getColorThemeList(themeMode) as theme (theme.id)}
-            {@const isSelected = currentColor === theme.id}
+            {const isSelected = $derived(currentColor === theme.id)}
             <button
               type="button"
               title={theme.label}

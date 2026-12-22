@@ -141,8 +141,8 @@
           </div>
         {:else}
           {#each filteredRecords as rec (rec.id)}
-            {@const isActive = rec.id === activeId}
-            {@const isConfirming = confirmDeleteId === rec.id}
+            {const isActive = $derived(rec.id === activeId)}
+            {const isConfirming = $derived(confirmDeleteId === rec.id)}
             <div
               class={`rounded-xl border p-2.5 transition-colors ${
                 isActive

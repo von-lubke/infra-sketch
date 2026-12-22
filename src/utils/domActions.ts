@@ -1,35 +1,20 @@
-import type { Action } from 'svelte/action';
+import type { Attachment } from 'svelte/attachments';
 
-export const focusOnMount: Action<HTMLElement, boolean | undefined> = (node, enabled = true) => {
-  if (enabled) {
-    queueMicrotask(() => {
-      if (node.isConnected) node.focus();
-    });
-  }
-  return {
-    update(nextEnabled = true) {
-      if (nextEnabled) {
-        queueMicrotask(() => {
-          if (node.isConnected) node.focus();
-        });
-      }
-    },
-  };
+export const focusOnMount: Attachment<HTMLElement> = (node) => {
+  queueMicrotask(() => {
+    if (node.isConnected) node.focus();
+  });
 };
 
-export const nonPassiveWheel: Action<HTMLElement, (e: WheelEvent) => void> = (node, handler) => {
-  let currentHandler = handler;
-  const listener = (e: WheelEvent) => currentHandler(e);
-  node.addEventListener('wheel', listener, { passive: false });
-  return {
-    update(nextHandler) {
-      currentHandler = nextHandler;
-    },
-    destroy() {
+export function nonPassiveWheel(handler: (e: WheelEvent) => void): Attachment<HTMLElement> {
+  return (node) => {
+    const listener = (e: WheelEvent) => handler(e);
+    node.addEventListener('wheel', listener, { passive: false });
+    return () => {
       node.removeEventListener('wheel', listener);
-    },
+    };
   };
-};
+}
 
 export interface GestureLikeEvent extends Event {
   scale: number;
@@ -47,25 +32,18 @@ export interface PinchGestureHandlers {
  * Listens for Safari macOS trackpad gesturestart/gesturechange/gestureend events with passive: false
  * so pinching on the canvas zooms the diagram instead of zooming the browser page.
  */
-export const nonPassivePinchGesture: Action<HTMLElement, PinchGestureHandlers> = (
-  node,
-  handlers
-) => {
-  let current = handlers;
-  const onStart = (e: Event) => current.onStart?.(e as GestureLikeEvent);
-  const onChange = (e: Event) => current.onChange?.(e as GestureLikeEvent);
-  const onEnd = (e: Event) => current.onEnd?.(e as GestureLikeEvent);
-  node.addEventListener('gesturestart', onStart, { passive: false });
-  node.addEventListener('gesturechange', onChange, { passive: false });
-  node.addEventListener('gestureend', onEnd, { passive: false });
-  return {
-    update(next) {
-      current = next;
-    },
-    destroy() {
+export function nonPassivePinchGesture(handlers: PinchGestureHandlers): Attachment<HTMLElement> {
+  return (node) => {
+    const onStart = (e: Event) => handlers.onStart?.(e as GestureLikeEvent);
+    const onChange = (e: Event) => handlers.onChange?.(e as GestureLikeEvent);
+    const onEnd = (e: Event) => handlers.onEnd?.(e as GestureLikeEvent);
+    node.addEventListener('gesturestart', onStart, { passive: false });
+    node.addEventListener('gesturechange', onChange, { passive: false });
+    node.addEventListener('gestureend', onEnd, { passive: false });
+    return () => {
       node.removeEventListener('gesturestart', onStart);
       node.removeEventListener('gesturechange', onChange);
       node.removeEventListener('gestureend', onEnd);
-    },
+    };
   };
-};
+}
