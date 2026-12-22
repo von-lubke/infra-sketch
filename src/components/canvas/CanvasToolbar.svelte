@@ -97,12 +97,17 @@
   });
 
   $effect(() => {
-    if (!confirmClearOpen || isEmpty) return;
+    const active =
+      confirmClearOpen && !isEmpty
+        ? { btn: resetButtonEl, popover: confirmPopoverEl, fallbackWidth: 224 }
+        : layoutMenuOpen && !isEmpty
+          ? { btn: layoutBtnEl, popover: layoutPopoverEl, fallbackWidth: 192 }
+          : null;
+    if (!active) return;
 
     const updatePosition = () => {
       const wrapper = toolbarWrapperEl;
-      const btn = resetButtonEl;
-      const popover = confirmPopoverEl;
+      const { btn, popover, fallbackWidth } = active;
       if (!wrapper || !btn || !popover) return;
       const wrapperRect = wrapper.getBoundingClientRect();
       const btnRect = btn.getBoundingClientRect();
@@ -111,7 +116,7 @@
         popover.style.right = '';
         return;
       }
-      const popoverWidth = popover.offsetWidth || 224;
+      const popoverWidth = popover.offsetWidth || fallbackWidth;
       const rawLeft = btnRect.right - wrapperRect.left - popoverWidth;
       const maxLeft = Math.max(0, wrapperRect.width - popoverWidth);
       const clampedLeft = Math.max(0, Math.min(rawLeft, maxLeft));
@@ -291,6 +296,7 @@
       type="button"
       onclick={() => {
         onCommitInlineEdit();
+        layoutMenuOpen = false;
         onToggleConfirmClear();
       }}
       disabled={isEmpty}

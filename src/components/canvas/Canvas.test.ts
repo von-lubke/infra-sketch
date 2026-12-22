@@ -897,5 +897,19 @@ describe('Canvas bug fix regressions', () => {
       tbBtn?.click();
     });
     expect(onAutoLayout).toHaveBeenCalledWith('TB');
+
+    // Opening Reset closes the Auto-Layout popover so they never overlap
+    await act(() => {
+      layoutBtn?.click();
+    });
+    expect(container.querySelector('[role="menu"]')).not.toBeNull();
+    const resetBtn = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Reset'
+    ) as HTMLButtonElement | undefined;
+    await act(() => {
+      resetBtn?.click();
+    });
+    expect(container.querySelector('[role="menu"]')).toBeNull();
+    expect(container.querySelector('[role="dialog"]')).not.toBeNull();
   });
 });
