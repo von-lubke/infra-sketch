@@ -1,8 +1,6 @@
 <script lang="ts">
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
-  import Eye from '@lucide/svelte/icons/eye';
-  import EyeOff from '@lucide/svelte/icons/eye-off';
   import Lock from '@lucide/svelte/icons/lock';
   import LockOpen from '@lucide/svelte/icons/lock-open';
   import MoveUpRight from '@lucide/svelte/icons/move-up-right';
@@ -30,7 +28,6 @@
     onSelectItem: (item: SelectionItem, additive: boolean) => void;
     onFocusItem: (kind: 'group' | 'node' | 'text', id: string) => void;
     onFocusEdge?: (edgeId: string) => void;
-    onToggleGroupCollapse: (groupId: string) => void;
     onToggleItemLock: (kind: 'group' | 'node' | 'text', id: string) => void;
     onReparentItem: (
       kind: 'group' | 'node' | 'text',
@@ -46,7 +43,6 @@
     onSelectItem,
     onFocusItem,
     onFocusEdge,
-    onToggleGroupCollapse,
     onToggleItemLock,
     onReparentItem,
     themeMode = 'light',
@@ -282,27 +278,6 @@
           >
             ×{stack}
           </span>
-        {/if}
-      </button>
-
-      <button
-        type="button"
-        title={grp.collapsed ? 'Buka lipatan di kanvas' : 'Lipat di kanvas'}
-        aria-label={grp.collapsed ? `Buka lipatan ${grp.label}` : `Lipat ${grp.label}`}
-        onclick={(e) => {
-          e.stopPropagation();
-          onToggleGroupCollapse(grp.id);
-        }}
-        class={`p-0.5 rounded transition-opacity cursor-pointer shrink-0 ${
-          grp.collapsed
-            ? 'text-indigo-600 bg-indigo-100/80 opacity-100'
-            : 'text-slate-400 hover:text-slate-700 opacity-0 group-hover:opacity-100 focus:opacity-100'
-        }`}
-      >
-        {#if grp.collapsed}
-          <EyeOff class="w-3 h-3" />
-        {:else}
-          <Eye class="w-3 h-3" />
         {/if}
       </button>
 

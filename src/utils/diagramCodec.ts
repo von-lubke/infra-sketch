@@ -188,6 +188,14 @@ export function parseAndValidateDiagramJson(
         ? (g.layout as GroupLayoutMode)
         : undefined;
     const collapsed = g.collapsed === true ? true : undefined;
+    const rawPool = g.replicaPool;
+    const replicaPool =
+      rawPool &&
+      typeof rawPool === 'object' &&
+      ((rawPool as Record<string, unknown>).sourceKind === 'node' ||
+        (rawPool as Record<string, unknown>).sourceKind === 'group')
+        ? { sourceKind: (rawPool as Record<string, unknown>).sourceKind as 'node' | 'group' }
+        : undefined;
 
     return {
       id,
@@ -203,6 +211,7 @@ export function parseAndValidateDiagramJson(
       ...(stackCount > 1 ? { stackCount } : {}),
       ...(layout ? { layout } : {}),
       ...(collapsed ? { collapsed } : {}),
+      ...(replicaPool ? { replicaPool } : {}),
       parentId: typeof g.parentId === 'string' ? g.parentId : undefined,
       locked: Boolean(g.locked),
     };
@@ -434,6 +443,7 @@ export function buildDiagramSvgString(
         ...(g.stackCount && g.stackCount > 1 ? { stackCount: g.stackCount } : {}),
         ...(g.layout && g.layout !== 'free' ? { layout: g.layout } : {}),
         ...(g.collapsed ? { collapsed: true } : {}),
+        ...(g.replicaPool ? { replicaPool: g.replicaPool } : {}),
         parentId: g.parentId,
         locked: Boolean(g.locked),
       })),

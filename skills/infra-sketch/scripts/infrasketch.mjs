@@ -4921,6 +4921,8 @@ function parseAndValidateDiagramJson(rawText) {
 		const stackCount = normalizeStackCount(typeof g.stackCount === "number" ? g.stackCount : void 0);
 		const layout = VALID_GROUP_LAYOUTS.has(g.layout) && g.layout !== "free" ? g.layout : void 0;
 		const collapsed = g.collapsed === true ? true : void 0;
+		const rawPool = g.replicaPool;
+		const replicaPool = rawPool && typeof rawPool === "object" && (rawPool.sourceKind === "node" || rawPool.sourceKind === "group") ? { sourceKind: rawPool.sourceKind } : void 0;
 		return {
 			id,
 			kind: VALID_GROUP_KINDS.has(g.kind) ? g.kind : "vpc",
@@ -4935,6 +4937,7 @@ function parseAndValidateDiagramJson(rawText) {
 			...stackCount > 1 ? { stackCount } : {},
 			...layout ? { layout } : {},
 			...collapsed ? { collapsed } : {},
+			...replicaPool ? { replicaPool } : {},
 			parentId: typeof g.parentId === "string" ? g.parentId : void 0,
 			locked: Boolean(g.locked)
 		};
@@ -5114,6 +5117,7 @@ function buildDiagramSvgString(doc, options, selection, embeddedFontCss = "") {
 				...g.stackCount && g.stackCount > 1 ? { stackCount: g.stackCount } : {},
 				...g.layout && g.layout !== "free" ? { layout: g.layout } : {},
 				...g.collapsed ? { collapsed: true } : {},
+				...g.replicaPool ? { replicaPool: g.replicaPool } : {},
 				parentId: g.parentId,
 				locked: Boolean(g.locked)
 			})),

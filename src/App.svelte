@@ -89,7 +89,6 @@
       onSelectLayerItem={editor.selectLayerItem}
       onFocusLayerItem={editor.focusElement}
       onFocusLayerEdge={editor.focusEdge}
-      onToggleGroupCollapse={editor.toggleGroupCollapse}
       onToggleItemLock={editor.toggleItemLock}
       onReparentItem={editor.reparentItem}
       stencils={editor.stencils}
@@ -129,7 +128,8 @@
       onUpdateGroupLabel={(id, label) => editor.updateGroup(id, { label })}
       onUpdateEdgeLabel={(id, label) => editor.updateEdge(id, { label })}
       onUpdateTextContent={(id, text) => editor.updateText(id, { text })}
-      onToggleGroupCollapse={editor.toggleGroupCollapse}
+      onExpandStack={editor.expandReplicas}
+      onCollapseReplicaPool={editor.collapseReplicaPool}
       onCreateEdge={editor.createEdge}
       onReconnectEdge={editor.reconnectEdge}
       onDeleteSelected={editor.deleteSelected}
@@ -157,13 +157,14 @@
       movableSelectionCount={editor.movableSelectionCount}
       groups={editor.doc.groups}
       selectedGroupHasChildren={editor.selectedGroupHasChildren}
-      selectedGroupSummary={editor.selectedGroupSummary}
+      selectedGroupReplicaCount={editor.selectedGroupReplicaCount}
       onUpdateNode={editor.updateNode}
       onUpdateGroup={editor.updateGroup}
       onUpdateEdge={editor.updateEdge}
       onUpdateText={editor.updateText}
       onSetGroupLayout={editor.setGroupLayout}
-      onToggleGroupCollapse={editor.toggleGroupCollapse}
+      onExpandStack={editor.expandReplicas}
+      onCollapseReplicaPool={editor.collapseReplicaPool}
       onReparentItem={editor.reparentItem}
       onFitGroupToChildren={editor.fitGroupToChildren}
       onBulkSetColor={editor.bulkSetColor}

@@ -90,6 +90,10 @@ export interface InfraGroup {
   stackCount?: number;
   layout?: GroupLayoutMode;
   collapsed?: boolean;
+  /** Marks a container created by expanding a stacked node or group so it can be packed back in one click. */
+  replicaPool?: {
+    sourceKind: 'node' | 'group';
+  };
   parentId?: string;
   locked?: boolean;
 }

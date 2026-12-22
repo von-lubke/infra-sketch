@@ -40,7 +40,6 @@
     onSelectLayerItem?: (item: SelectionItem, additive: boolean) => void;
     onFocusLayerItem?: (kind: 'group' | 'node' | 'text', id: string) => void;
     onFocusLayerEdge?: (edgeId: string) => void;
-    onToggleGroupCollapse?: (groupId: string) => void;
     onToggleItemLock?: (kind: 'group' | 'node' | 'text', id: string) => void;
     onReparentItem?: (
       kind: 'group' | 'node' | 'text',
@@ -68,7 +67,6 @@
     onSelectLayerItem,
     onFocusLayerItem,
     onFocusLayerEdge,
-    onToggleGroupCollapse,
     onToggleItemLock,
     onReparentItem,
     stencils = [],
@@ -585,7 +583,7 @@
         {onExportStencils}
         {onImportStencils}
       />
-    {:else if sidebarMode === 'layers' && doc && onSelectLayerItem && onFocusLayerItem && onToggleGroupCollapse && onToggleItemLock && onReparentItem}
+    {:else if sidebarMode === 'layers' && doc && onSelectLayerItem && onFocusLayerItem && onToggleItemLock && onReparentItem}
       <LayersPanel
         {doc}
         {selection}
@@ -593,7 +591,6 @@
         onSelectItem={onSelectLayerItem}
         onFocusItem={onFocusLayerItem}
         onFocusEdge={onFocusLayerEdge}
-        {onToggleGroupCollapse}
         {onToggleItemLock}
         {onReparentItem}
       />

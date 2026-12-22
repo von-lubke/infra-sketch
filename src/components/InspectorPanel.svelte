@@ -62,13 +62,14 @@
     movableSelectionCount?: number;
     groups?: InfraGroup[];
     selectedGroupHasChildren?: boolean;
-    selectedGroupSummary?: string;
+    selectedGroupReplicaCount?: number;
     onUpdateNode: (id: string, patch: Partial<InfraNode>, coalesceKey?: string) => void;
     onUpdateGroup: (id: string, patch: Partial<InfraGroup>, coalesceKey?: string) => void;
     onUpdateEdge: (id: string, patch: Partial<InfraEdge>, coalesceKey?: string) => void;
     onUpdateText: (id: string, patch: Partial<InfraText>, coalesceKey?: string) => void;
     onSetGroupLayout?: (groupId: string, layout: GroupLayoutMode) => void;
-    onToggleGroupCollapse?: (groupId: string) => void;
+    onExpandStack?: (kind: 'node' | 'group', id: string) => void;
+    onCollapseReplicaPool?: (groupId: string) => void;
     onReparentItem?: (
       kind: 'group' | 'node' | 'text',
       id: string,
@@ -100,13 +101,14 @@
     movableSelectionCount = 0,
     groups = [],
     selectedGroupHasChildren = false,
-    selectedGroupSummary = '',
+    selectedGroupReplicaCount = 0,
     onUpdateNode,
     onUpdateGroup,
     onUpdateEdge,
     onUpdateText,
     onSetGroupLayout,
-    onToggleGroupCollapse,
+    onExpandStack,
+    onCollapseReplicaPool,
     onReparentItem,
     onFitGroupToChildren,
     onBulkSetColor,
@@ -380,6 +382,17 @@
         </button>
       {/each}
     </div>
+    {#if count > 1 && onExpandStack}
+      <button
+        type="button"
+        {disabled}
+        onclick={() => onExpandStack(targetKind, id)}
+        class="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-medium text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+      >
+        <Maximize2 class="w-3.5 h-3.5" />
+        <span>Bentangkan jadi {count} Replika</span>
+      </button>
+    {/if}
   </div>
 {/snippet}
 
@@ -601,15 +614,33 @@
           />
         </div>
 
-        {@render stackCountField(
-          'group',
-          selectedGroup.id,
-          selectedGroup.stackCount,
-          'group-stack-input',
-          'Kurangi replica container',
-          'Tambah replica container',
-          Boolean(selectedGroup.locked)
-        )}
+        {#if selectedGroup.replicaPool && onCollapseReplicaPool && selectedGroupReplicaCount > 0}
+          <div class="space-y-1.5 p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-medium text-indigo-900">Mode Replika Terbentang</span>
+              <span class="font-mono text-[11px] text-indigo-700">×{selectedGroupReplicaCount}</span>
+            </div>
+            <button
+              type="button"
+              disabled={Boolean(selectedGroup.locked)}
+              onclick={() => selectedGroup && onCollapseReplicaPool(selectedGroup.id)}
+              class="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <Minimize2 class="w-3.5 h-3.5" />
+              <span>Tumpuk Kembali (×{selectedGroupReplicaCount})</span>
+            </button>
+          </div>
+        {:else}
+          {@render stackCountField(
+            'group',
+            selectedGroup.id,
+            selectedGroup.stackCount,
+            'group-stack-input',
+            'Kurangi replica container',
+            'Tambah replica container',
+            Boolean(selectedGroup.locked)
+          )}
+        {/if}
 
         {#if !selectedGroup.collapsed}
           {@render geometryFields(
@@ -667,45 +698,16 @@
           </div>
         {/if}
 
-        <div class="space-y-1.5">
-          {#if onToggleGroupCollapse}
-            <button
-              type="button"
-              onclick={() => selectedGroup && onToggleGroupCollapse(selectedGroup.id)}
-              class={`w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium border rounded-lg transition-colors cursor-pointer ${
-                selectedGroup.collapsed
-                  ? 'bg-indigo-50 border-indigo-300 text-indigo-800 hover:bg-indigo-100'
-                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              <span class="flex items-center gap-1.5">
-                {#if selectedGroup.collapsed}
-                  <Maximize2 class="w-3.5 h-3.5" />
-                  <span>Buka Lipatan</span>
-                {:else}
-                  <Minimize2 class="w-3.5 h-3.5" />
-                  <span>Lipat Container</span>
-                {/if}
-              </span>
-              {#if selectedGroupSummary}
-                <span class="text-[10px] font-mono text-slate-400 truncate max-w-[100px]">
-                  {selectedGroupSummary}
-                </span>
-              {/if}
-            </button>
-          {/if}
-
-          {#if selectedGroupHasChildren && onFitGroupToChildren && !selectedGroup.locked && !selectedGroup.collapsed}
-            <button
-              type="button"
-              onclick={() => selectedGroup && onFitGroupToChildren(selectedGroup.id)}
-              class="w-full flex items-center justify-center gap-1.5 py-2 text-xs font-medium text-indigo-700 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors cursor-pointer"
-            >
-              <Maximize2 class="w-3.5 h-3.5" />
-              <span>Sesuaikan Ukuran ke Isi</span>
-            </button>
-          {/if}
-        </div>
+        {#if selectedGroupHasChildren && onFitGroupToChildren && !selectedGroup.locked && !selectedGroup.collapsed}
+          <button
+            type="button"
+            onclick={() => selectedGroup && onFitGroupToChildren(selectedGroup.id)}
+            class="w-full flex items-center justify-center gap-1.5 py-2 text-xs font-medium text-indigo-700 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors cursor-pointer"
+          >
+            <Maximize2 class="w-3.5 h-3.5" />
+            <span>Sesuaikan Ukuran ke Isi</span>
+          </button>
+        {/if}
       {/if}
 
       <!-- Single Text/Note Fields -->

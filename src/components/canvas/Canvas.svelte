@@ -43,6 +43,7 @@
     snapValue,
   } from '../../utils/geometry';
   import { getVisibleDiagramState } from '../../utils/groupLayout';
+  import { getReplicaPoolCount } from '../../utils/replicaExpand';
   import CanvasToolbar from './CanvasToolbar.svelte';
   import {
     computeResizedBox,
@@ -93,7 +94,8 @@
     onUpdateGroupLabel: (id: string, label: string) => void;
     onUpdateEdgeLabel: (id: string, label: string) => void;
     onUpdateTextContent: (id: string, text: string) => void;
-    onToggleGroupCollapse?: (groupId: string) => void;
+    onExpandStack?: (kind: 'node' | 'group', id: string) => void;
+    onCollapseReplicaPool?: (groupId: string) => void;
     onCreateEdge: (
       sourceId: string,
       sourceKind: EndpointKind,
@@ -150,7 +152,8 @@
     onUpdateGroupLabel,
     onUpdateEdgeLabel,
     onUpdateTextContent,
-    onToggleGroupCollapse,
+    onExpandStack,
+    onCollapseReplicaPool,
     onCreateEdge,
     onReconnectEdge,
     onDeleteSelected,
@@ -1569,7 +1572,9 @@
             onContextMenu={handleContextMenu}
             onResizeStart={(e, g, corner) => handleResizeStart(e, 'group', g, corner)}
             onPortPointerDown={handlePortPointerDown}
-            onToggleCollapse={onToggleGroupCollapse}
+            onExpandStack={onExpandStack}
+            onCollapseReplicaPool={onCollapseReplicaPool}
+            replicaPoolCount={group.replicaPool ? getReplicaPoolCount(doc, group) : 0}
             onHoverChange={(key) => (hoveredKey = key)}
           />
         {/each}
@@ -1629,6 +1634,7 @@
             onContextMenu={handleContextMenu}
             onResizeStart={(e, n, corner) => handleResizeStart(e, 'node', n, corner)}
             onPortPointerDown={handlePortPointerDown}
+            onExpandStack={onExpandStack}
             onHoverChange={(key) => (hoveredKey = key)}
           />
         {/each}

@@ -211,11 +211,10 @@ describe('CatalogSidebar', () => {
     expect(footer?.textContent).toContain(`v${pkg.version}`);
   });
 
-  it('switches to Layers tree panel, displays nested hierarchy, and triggers select/collapse/lock callbacks', async () => {
+  it('switches to Layers tree panel, displays nested hierarchy, and triggers select/lock callbacks', async () => {
     const doc = ARCHITECTURE_TEMPLATES[1].build(); // microservices-k8s
     const onSelectLayerItem = vi.fn();
     const onFocusLayerItem = vi.fn();
-    const onToggleGroupCollapse = vi.fn();
     const onToggleItemLock = vi.fn();
     const onReparentItem = vi.fn();
 
@@ -230,7 +229,6 @@ describe('CatalogSidebar', () => {
         onQuickAddText: vi.fn(),
         onSelectLayerItem,
         onFocusLayerItem,
-        onToggleGroupCollapse,
         onToggleItemLock,
         onReparentItem,
       },
@@ -249,20 +247,12 @@ describe('CatalogSidebar', () => {
     expect(container.textContent).toContain('Namespace: commerce');
     expect(container.textContent).toContain('Order Pod');
     expect(container.textContent).toContain('order-api');
+    expect(container.querySelector('button[aria-label="Lipat Order Pod"]')).toBeNull();
 
-    const collapseOrderPodBtn = container.querySelector(
-      'button[aria-label="Lipat Order Pod"]'
-    ) as HTMLButtonElement | null;
-    expect(collapseOrderPodBtn).not.toBeNull();
-    await act(() => {
-      collapseOrderPodBtn?.click();
-    });
-    expect(onToggleGroupCollapse).toHaveBeenCalledWith('grp-order-pod');
-
-    const lockAuthBtn = container.querySelector(
-      'button[aria-label="Kunci Auth Service"]'
-    ) as HTMLButtonElement | null;
-    expect(lockAuthBtn).not.toBeNull();
+    const lockAuthBtn = Array.from(container.querySelectorAll('button')).find(
+      (b) => b.getAttribute('aria-label') === 'Kunci Auth Service'
+    ) as HTMLButtonElement | undefined;
+    expect(lockAuthBtn).toBeDefined();
     await act(() => {
       lockAuthBtn?.click();
     });

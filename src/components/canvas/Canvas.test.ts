@@ -411,7 +411,7 @@ describe('Canvas inline editing & double-click', () => {
     expect(allTexts).toContain('×5');
   });
 
-  it('hides child nodes when container is collapsed and triggers onToggleGroupCollapse from header button', async () => {
+  it('hides child nodes when container has collapsed flag without rendering fold button on header', async () => {
     const doc = makeDoc(true);
     doc.groups = [
       {
@@ -430,24 +430,16 @@ describe('Canvas inline editing & double-click', () => {
     ];
     doc.nodes[0].parentId = 'grp-pod';
 
-    const onToggleGroupCollapse = vi.fn();
-    const props = { ...makeCanvasProps(doc), onToggleGroupCollapse };
+    const props = makeCanvasProps(doc);
     const { container, rerender } = render(Canvas, { props });
 
-    // Child node EC2 is visible while expanded
+    // Child node EC2 is visible while expanded and no fold button is shown
     expect(
       Array.from(container.querySelectorAll('text')).some((t) => t.textContent?.includes('EC2'))
     ).toBe(true);
+    expect(container.querySelector('[aria-label="Lipat container Pod Box"]')).toBeNull();
 
-    // Clicking collapse button calls handler
-    const collapseBtn = container.querySelector('[aria-label="Lipat container Pod Box"]');
-    expect(collapseBtn).not.toBeNull();
-    await act(() => {
-      collapseBtn?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    });
-    expect(onToggleGroupCollapse).toHaveBeenCalledWith('grp-pod');
-
-    // Rerender with collapsed = true -> child EC2 is hidden and summary label is shown
+    // Rerender with collapsed = true -> child EC2 is hidden and summary label is shown (backward-compat)
     const collapsedDoc: DiagramDocument = {
       ...doc,
       groups: [{ ...doc.groups[0], collapsed: true }],
@@ -911,5 +903,58 @@ describe('Canvas bug fix regressions', () => {
     });
     expect(container.querySelector('[role="menu"]')).toBeNull();
     expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+  });
+
+  it('triggers onExpandStack when clicking the ×N badge on a stacked node and onCollapseReplicaPool on an expanded pool', async () => {
+    const onExpandStack = vi.fn();
+    const onCollapseReplicaPool = vi.fn();
+    const doc = makeDoc(true);
+    doc.nodes[0].stackCount = 3;
+    doc.groups = [
+      {
+        id: 'grp-pool-1',
+        kind: 'k8s-node',
+        label: 'Order Pod',
+        meta: '×2 Replika',
+        x: 340,
+        y: 80,
+        width: 300,
+        height: 180,
+        colorTheme: 'sky',
+        seed: 2,
+        layout: 'hstack',
+        replicaPool: { sourceKind: 'node' },
+      },
+    ];
+    doc.nodes.push(
+      { ...doc.nodes[0], id: 'r1', label: 'Order #1', x: 368, y: 132, stackCount: undefined, parentId: 'grp-pool-1' },
+      { ...doc.nodes[0], id: 'r2', label: 'Order #2', x: 560, y: 132, stackCount: undefined, parentId: 'grp-pool-1' }
+    );
+
+    const { container } = render(Canvas, {
+      props: {
+        ...makeCanvasProps(doc),
+        onExpandStack,
+        onCollapseReplicaPool,
+      },
+    });
+
+    const expandBadge = container.querySelector(
+      'g[role="button"][aria-label="Bentangkan 3 replika EC2"]'
+    ) as SVGGElement | null;
+    expect(expandBadge).not.toBeNull();
+    await act(() => {
+      expandBadge?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(onExpandStack).toHaveBeenCalledWith('node', 'node-1');
+
+    const collapseBadge = container.querySelector(
+      'g[role="button"][aria-label="Tumpuk kembali Order Pod menjadi ×2"]'
+    ) as SVGGElement | null;
+    expect(collapseBadge).not.toBeNull();
+    await act(() => {
+      collapseBadge?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(onCollapseReplicaPool).toHaveBeenCalledWith('grp-pool-1');
   });
 });

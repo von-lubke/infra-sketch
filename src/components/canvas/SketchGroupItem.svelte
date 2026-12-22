@@ -35,7 +35,9 @@
       box: RectBox,
       side: AnchorSide
     ) => void;
-    onToggleCollapse?: (id: string) => void;
+    onExpandStack?: (kind: 'group', id: string) => void;
+    onCollapseReplicaPool?: (groupId: string) => void;
+    replicaPoolCount?: number;
     onHoverChange: (key: string | null) => void;
   }
 
@@ -54,7 +56,9 @@
     onContextMenu,
     onResizeStart,
     onPortPointerDown,
-    onToggleCollapse,
+    onExpandStack,
+    onCollapseReplicaPool,
+    replicaPoolCount = 0,
     onHoverChange,
   }: Props = $props();
 
@@ -99,13 +103,24 @@
           : 'Grid'
       : ''
   );
-  const reserveRight = $derived((onToggleCollapse ? 28 : 0) + (layoutTag ? 30 : 0));
+  const reserveRight = $derived(layoutTag ? 30 : 0);
   const header = $derived(
     getGroupHeaderLayout(displayW, group.label, group.meta, group.stackCount, reserveRight)
   );
-  const badge = $derived(getStackBadgeLayout(displayW, group.stackCount));
-  const collapseBtnY = $derived(badge ? 14 : 10);
-  const collapseBtnX = $derived(displayW - 28);
+  const badge = $derived(group.replicaPool ? null : getStackBadgeLayout(displayW, group.stackCount));
+  const poolBadge = $derived.by(() => {
+    if (!group.replicaPool || replicaPoolCount <= 0) return null;
+    const label = `↙ ×${replicaPoolCount}`;
+    const width = Math.max(44, label.length * 7.2 + 14);
+    return {
+      label,
+      width,
+      height: 20,
+      x: Math.max(8, displayW - width - 10),
+      y: -10,
+    };
+  });
+  const headerActionY = $derived(badge || poolBadge ? 14 : 10);
   const corners = $derived<Array<{ corner: ResizeCorner; cx: number; cy: number; cursor: string }>>([
     { corner: 'nw', cx: 0, cy: 0, cursor: 'nwse-resize' },
     { corner: 'ne', cx: displayW, cy: 0, cursor: 'nesw-resize' },
@@ -220,8 +235,8 @@
 
     {#if layoutTag}
       {const tagW = $derived(layoutTag.length > 1 ? 30 : 18)}
-      {const tagX = ($derived(onToggleCollapse ? collapseBtnX - tagW - 5 : displayW - tagW - 10))}
-      <g transform={`translate(${tagX}, ${collapseBtnY})`} class="pointer-events-none">
+      {const tagX = $derived(displayW - tagW - 10)}
+      <g transform={`translate(${tagX}, ${headerActionY})`} class="pointer-events-none">
         <rect
           x={0}
           y={0}
@@ -249,9 +264,51 @@
         </text>
       </g>
     {/if}
+  </g>
 
-    {#if badge}
-      <g transform={`translate(${badge.x}, ${badge.y})`}>
+  {#if badge}
+    {#if onExpandStack && !group.locked}
+      <!-- svelte-ignore a11y_click_events_have_key_events -->
+      <g
+        role="button"
+        tabindex={-1}
+        aria-label={`Bentangkan ${group.stackCount} replika ${group.label}`}
+        transform={`translate(${badge.x}, ${badge.y})`}
+        class="cursor-pointer transition-opacity hover:opacity-90"
+        onpointerdown={(e) => e.stopPropagation()}
+        ondblclick={(e) => e.stopPropagation()}
+        onclick={(e) => {
+          e.stopPropagation();
+          onExpandStack('group', group.id);
+        }}
+      >
+        <title>{`Klik untuk bentangkan ${group.stackCount} replika`}</title>
+        <rect
+          x={0}
+          y={0}
+          width={badge.width}
+          height={badge.height}
+          rx={10}
+          fill={lightTheme.stroke}
+          stroke={surfaceBg}
+          stroke-width={1.5}
+        />
+        <text
+          x={badge.width / 2}
+          y={badge.height / 2 + 0.5}
+          text-anchor="middle"
+          dominant-baseline="middle"
+          fill="#ffffff"
+          font-size={11}
+          font-weight={700}
+          style="font-family: var(--font-mono);"
+          class="select-none"
+        >
+          {badge.label}
+        </text>
+      </g>
+    {:else}
+      <g transform={`translate(${badge.x}, ${badge.y})`} class="pointer-events-none">
         <rect
           x={0}
           y={0}
@@ -277,46 +334,53 @@
         </text>
       </g>
     {/if}
-  </g>
+  {/if}
 
-  {#if onToggleCollapse}
+  {#if poolBadge && onCollapseReplicaPool && !group.locked}
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <g
       role="button"
       tabindex={-1}
-      aria-label={group.collapsed ? `Buka lipatan ${group.label}` : `Lipat container ${group.label}`}
-      transform={`translate(${collapseBtnX}, ${collapseBtnY})`}
-      class="cursor-pointer"
+      aria-label={`Tumpuk kembali ${group.label} menjadi ×${replicaPoolCount}`}
+      transform={`translate(${poolBadge.x}, ${poolBadge.y})`}
+      class="cursor-pointer transition-opacity hover:opacity-90"
       onpointerdown={(e) => e.stopPropagation()}
       ondblclick={(e) => e.stopPropagation()}
       onclick={(e) => {
         e.stopPropagation();
-        onToggleCollapse(group.id);
+        onCollapseReplicaPool(group.id);
       }}
     >
-      <title>{group.collapsed ? 'Buka lipatan container' : 'Lipat container'}</title>
+      <title>{`Klik untuk tumpuk kembali menjadi ×${replicaPoolCount}`}</title>
       <rect
         x={0}
         y={0}
-        width={18}
-        height={18}
-        rx={5}
-        fill={pillBg}
-        fill-opacity={0.95}
-        stroke={theme.groupStroke}
-        stroke-opacity={isDark ? 0.6 : 0.45}
-        stroke-width={1}
+        width={poolBadge.width}
+        height={poolBadge.height}
+        rx={10}
+        fill={lightTheme.stroke}
+        stroke={surfaceBg}
+        stroke-width={1.5}
       />
-      <line x1={5} y1={9} x2={13} y2={9} stroke={theme.stroke} stroke-width={1.7} stroke-linecap="round" />
-      {#if group.collapsed}
-        <line x1={9} y1={5} x2={9} y2={13} stroke={theme.stroke} stroke-width={1.7} stroke-linecap="round" />
-      {/if}
+      <text
+        x={poolBadge.width / 2}
+        y={poolBadge.height / 2 + 0.5}
+        text-anchor="middle"
+        dominant-baseline="middle"
+        fill="#ffffff"
+        font-size={10.5}
+        font-weight={700}
+        style="font-family: var(--font-mono);"
+        class="select-none"
+      >
+        {poolBadge.label}
+      </text>
     </g>
   {/if}
 
   {#if group.locked}
     <g
-      transform={`translate(${onToggleCollapse ? collapseBtnX - (layoutTag ? 52 : 20) : displayW - 22}, ${collapseBtnY + 2})`}
+      transform={`translate(${displayW - (layoutTag ? 48 : 22)}, ${headerActionY + 2})`}
       class="pointer-events-none opacity-60"
     >
       <Lock size={13} color={theme.stroke} />

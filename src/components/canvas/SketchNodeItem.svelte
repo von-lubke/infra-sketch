@@ -27,6 +27,7 @@
       box: RectBox,
       side: AnchorSide
     ) => void;
+    onExpandStack?: (kind: 'node', id: string) => void;
     onHoverChange: (key: string | null) => void;
   }
 
@@ -42,6 +43,7 @@
     onContextMenu,
     onResizeStart,
     onPortPointerDown,
+    onExpandStack,
     onHoverChange,
   }: Props = $props();
 
@@ -155,9 +157,51 @@
         </text>
       {/if}
     </g>
+  </g>
 
-    {#if badge}
-      <g transform={`translate(${badge.x}, ${badge.y})`}>
+  {#if badge}
+    {#if onExpandStack && !node.locked}
+      <!-- svelte-ignore a11y_click_events_have_key_events -->
+      <g
+        role="button"
+        tabindex={-1}
+        aria-label={`Bentangkan ${node.stackCount} replika ${node.label}`}
+        transform={`translate(${badge.x}, ${badge.y})`}
+        class="cursor-pointer transition-opacity hover:opacity-90"
+        onpointerdown={(e) => e.stopPropagation()}
+        ondblclick={(e) => e.stopPropagation()}
+        onclick={(e) => {
+          e.stopPropagation();
+          onExpandStack('node', node.id);
+        }}
+      >
+        <title>{`Klik untuk bentangkan ${node.stackCount} replika`}</title>
+        <rect
+          x={0}
+          y={0}
+          width={badge.width}
+          height={badge.height}
+          rx={10}
+          fill={lightTheme.stroke}
+          stroke={handleFill}
+          stroke-width={1.5}
+        />
+        <text
+          x={badge.width / 2}
+          y={badge.height / 2 + 0.5}
+          text-anchor="middle"
+          dominant-baseline="middle"
+          fill="#ffffff"
+          font-size={11}
+          font-weight={700}
+          style="font-family: var(--font-mono);"
+          class="select-none"
+        >
+          {badge.label}
+        </text>
+      </g>
+    {:else}
+      <g transform={`translate(${badge.x}, ${badge.y})`} class="pointer-events-none">
         <rect
           x={0}
           y={0}
@@ -183,7 +227,7 @@
         </text>
       </g>
     {/if}
-  </g>
+  {/if}
 
   {#if node.locked}
     <g transform={`translate(${node.width - 18}, 6)`} class="pointer-events-none opacity-60">

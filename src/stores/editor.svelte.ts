@@ -74,7 +74,13 @@ import {
   randomSeed,
   snapValue,
 } from '../utils/geometry';
-import { applyGroupStackLayouts, computeGroupSummary, getVisibleDiagramState } from '../utils/groupLayout';
+import { applyGroupStackLayouts, getVisibleDiagramState } from '../utils/groupLayout';
+import {
+  collapseReplicaPool as collapseReplicaPoolDoc,
+  expandGroupReplicas,
+  expandNodeReplicas,
+  getReplicaPoolCount,
+} from '../utils/replicaExpand';
 import {
   buildStencil,
   loadStencils,
@@ -845,9 +851,40 @@ export class EditorStore {
     this.setDocument((prev) => distributeSelection(prev, sel, axis));
   };
 
-  selectedGroupSummary = $derived(
-    this.selectedGroup ? computeGroupSummary(this.doc, this.selectedGroup.id).label : ''
+  selectedGroupReplicaCount = $derived(
+    this.selectedGroup ? getReplicaPoolCount(this.doc, this.selectedGroup) : 0
   );
+
+  expandReplicas = (kind: 'node' | 'group', id: string) => {
+    const res =
+      kind === 'node'
+        ? expandNodeReplicas(this.doc, id)
+        : expandGroupReplicas(this.doc, id);
+    if (!res.ok) {
+      this.showToast(res.reason, 'error');
+      return;
+    }
+    this.setDocument(() => res.doc);
+    this.selection = [{ kind: res.focusKind, id: res.focusId }];
+    this.toolMode = 'select';
+    this.showToast(
+      res.clamped
+        ? `Dibentangkan ${res.count} dari ${res.originalCount} replika. Klik badge ×${res.count} untuk menumpuk kembali.`
+        : `${res.count} replika dibentangkan. Klik badge ×${res.count} untuk menumpuk kembali.`
+    );
+  };
+
+  collapseReplicaPool = (groupId: string) => {
+    const res = collapseReplicaPoolDoc(this.doc, groupId);
+    if (!res.ok) {
+      this.showToast(res.reason, 'error');
+      return;
+    }
+    this.setDocument(() => res.doc);
+    this.selection = [{ kind: res.focusKind, id: res.focusId }];
+    this.toolMode = 'select';
+    this.showToast(`Replika ditumpuk kembali menjadi ×${res.count}.`);
+  };
 
   setGroupLayout = (groupId: string, layout: GroupLayoutMode) => {
     this.setDocument((prev) => {
@@ -859,31 +896,6 @@ export class EditorStore {
       };
       return applyGroupStackLayouts(updated);
     });
-  };
-
-  toggleGroupCollapse = (groupId: string) => {
-    const target = this.doc.groups.find((g) => g.id === groupId);
-    if (!target) return;
-    const nextCollapsed = !target.collapsed;
-    this.setDocument((prev) => ({
-      ...prev,
-      groups: prev.groups.map((g) =>
-        g.id === groupId ? { ...g, collapsed: nextCollapsed ? true : undefined } : g
-      ),
-    }));
-    if (nextCollapsed) {
-      const desc = getGroupDescendantIds(this.doc, [groupId]);
-      desc.groupIds.delete(groupId);
-      const hidesSelection = this.selection.some(
-        (s) =>
-          (s.kind === 'group' && desc.groupIds.has(s.id)) ||
-          (s.kind === 'node' && desc.nodeIds.has(s.id)) ||
-          (s.kind === 'text' && desc.textIds.has(s.id))
-      );
-      if (hidesSelection) {
-        this.selection = [{ kind: 'group', id: groupId }];
-      }
-    }
   };
 
   reparentItem = (kind: 'group' | 'node' | 'text', id: string, targetParentId: string | undefined) => {
